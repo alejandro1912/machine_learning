@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML: falla de motor eléctrico</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: claro y docente, como un buen manual técnico de planta; se explica sin infantilizar.
+   IDEA: la sala de control de mantenimiento: un panel de acero con la lectura del motor en vivo.
+   PICTURE: el medidor de probabilidad de falla funcionando con un motor real de prueba (el modelo trabajando).
+   COLOUR and TYPE: acero #d5dbe0, negro, blanco y rojo alarma #e8251a; Inter Tight + Inter; gráficos azul/naranja.
+   LAYOUT: panel de acero arriba con la lectura dominante; luego bandas blancas por etapa del flujo de trabajo. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#16191c);--ink:light-dark(#111416,#eef1f3);--mute:light-dark(#5b646b,#9aa4ab);
+  --steel:light-dark(#d5dbe0,#22272b);--steel2:light-dark(#c3cbd2,#2c3237);--line:light-dark(#dfe4e8,#30373c);
+  --panel:light-dark(#f3f5f7,#1d2125);--red:#e8251a;--amber:light-dark(#b97800,#f0b43c);--ok:light-dark(#111416,#eef1f3);
+  --blue:light-dark(#257de0,#4a9bf0);--orange:light-dark(#f47230,#f08a50);--aqua:light-dark(#00a383,#20c4a0);
+  --code:light-dark(#f3f5f7,#101316)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;text-wrap:balance;margin:0 0 .5em}
+h1{font-size:clamp(34px,5vw,52px);font-weight:700}
+h2{font-size:clamp(28px,3.4vw,38px);font-weight:700}
+h3{font-size:20px;font-weight:600;margin-top:1.4em}
+p{max-width:70ch}
+a{color:var(--blue)}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{font-size:18px;color:var(--mute);max-width:62ch}
+.small{font-size:13.5px;color:var(--mute)}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html{scroll-padding-top:64px;scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* hero */
+.hero{background:var(--steel);border-bottom:1px solid var(--steel2)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.kpis{display:flex;flex-wrap:wrap;gap:0;margin-top:22px;border-top:1px solid var(--steel2)}
+.kpi{flex:1 1 140px;padding:14px 16px 4px 0}
+.kpi b{display:block;font:700 clamp(28px,3.2vw,38px)/1 "Inter Tight",Inter,system-ui,sans-serif;white-space:nowrap}
+.kpi span{font-size:13.5px;color:var(--mute)}
+.readout{background:var(--bg);border:1px solid var(--steel2);border-radius:14px;padding:18px 20px;box-shadow:0 10px 30px -18px #0006}
+.readout-top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13.5px;color:var(--mute)}
+.gauge{width:100%;max-width:420px;display:block;margin:4px auto 0}
+.big{font:700 clamp(22px,2.6vw,30px)/1.1 "Inter Tight",Inter,system-ui,sans-serif;text-align:center;margin:2px 0 10px}
+.strip{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:13.5px;margin:6px 0}
+.strip .bar{height:8px;background:var(--panel);border-radius:4px;overflow:hidden}
+.strip .bar i{display:block;height:100%;background:var(--ink);border-radius:4px;transition:width .12s}
+.strip em{font-style:normal;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* nav */
+nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:4px;max-width:1240px;margin:0 auto;padding:6px max(5vw,16px)}
+nav a{padding:10px 12px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:14.5px;font-weight:500;white-space:nowrap}
+nav a:hover,nav a:focus-visible{background:var(--panel)}
+@media(max-width:900px){nav{position:static}}
+.alt{background:var(--panel)}
+/* flujo */
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:22px;counter-reset:s}
+.step{position:relative;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px 14px 12px}
+.step b{display:block;font:600 16px/1.2 "Inter Tight",Inter,system-ui,sans-serif;margin-bottom:6px}
+.step p{font-size:14px;margin:0;color:var(--mute)}
+.step code{font-size:12px;display:inline-block;margin-top:8px;background:var(--panel);padding:2px 6px;border-radius:5px}
+.step::before{counter-increment:s;content:counter(s);position:absolute;top:-11px;left:12px;background:var(--ink);color:var(--bg);width:22px;height:22px;border-radius:50%;font:600 12px/22px Inter;text-align:center}
+.step:not(:last-child)::after{content:"";position:absolute;right:-12px;top:50%;width:10px;height:2px;background:var(--steel2)}
+/* tablas */
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;font-size:13.5px;color:var(--mute)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl{border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+/* figuras */
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:20px}
+.figs.one{grid-template-columns:minmax(0,1fr)}
+figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+figure img{display:block;width:100%;height:auto;cursor:zoom-in}
+figcaption{background:var(--bg);padding:12px 14px;font-size:14.5px;border-top:1px solid var(--line)}
+figcaption b{font-family:"Inter Tight",Inter,system-ui,sans-serif}
+.wide{grid-column:1/-1}
+@media(max-width:760px){.figs{grid-template-columns:minmax(0,1fr)}.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:18px}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.card h3{margin-top:0}
+.card .val{font:700 30px/1 "Inter Tight",Inter,system-ui,sans-serif;margin:4px 0 8px;font-variant-numeric:tabular-nums}
+.f{font-family:"JetBrains Mono",monospace;font-size:13px;background:var(--panel);padding:2px 6px;border-radius:5px}
+.note{border-left:3px solid var(--red);padding:8px 14px;background:var(--panel);border-radius:0 8px 8px 0;max-width:80ch}
+/* motores split */
+.dots{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:4px;max-width:520px;margin:14px 0}
+.dots i{aspect-ratio:1;border-radius:3px;background:var(--blue)}
+.dots i.t{background:var(--orange)}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:14px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+.hrow{display:grid;grid-template-columns:13em minmax(0,1fr) 4em;gap:10px;align-items:center;font-size:14px;margin:7px 0}
+.hrow .bar{height:14px;background:var(--panel);border-radius:4px}
+.hrow .bar i{display:block;height:100%;border-radius:4px;background:var(--blue)}
+.hrow.best .bar i{background:var(--orange)}
+.hrow em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+/* simulador */
+.sim{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:22px;margin-top:18px}
+@media(max-width:860px){.sim{grid-template-columns:minmax(0,1fr)}}
+.sl{display:grid;grid-template-columns:12.5em minmax(0,1fr) 5em;gap:10px;align-items:center;margin:4px 0}
+.sl label{font-size:14px}
+.sl output{text-align:right;font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
+input[type=range]{width:100%;height:44px;accent-color:var(--ink)}
+@media(max-width:520px){.sl{grid-template-columns:minmax(0,1fr) 5em}.sl input{grid-column:1/-1;order:3;height:32px}}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+button{font:500 14.5px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--steel2);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{background:var(--panel)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.state{font:700 20px/1.2 "Inter Tight",Inter,system-ui,sans-serif;text-align:center;margin:4px 0}
+.reco{font-size:14.5px;background:var(--panel);border-radius:10px;padding:10px 14px;margin-top:10px}
+.real{font-size:13.5px;color:var(--mute);min-height:1.5em}
+.votes{display:flex;align-items:flex-end;gap:3px;height:70px;margin-top:6px}
+.votes i{flex:1;background:var(--steel2);border-radius:3px 3px 0 0;min-height:2px}
+.votes i.hot{background:var(--red)}
+.vlab{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mute)}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.chart text{font:12.5px Inter,sans-serif;fill:var(--mute)}
+/* código */
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 0}
+.codebox{position:relative;border:1px solid var(--line);border-radius:12px;background:var(--code);margin-top:10px}
+.codebox pre{margin:0;padding:18px;max-height:640px;overflow:auto;font:13px/1.55 "JetBrains Mono",monospace;tab-size:4}
+.codebox .copy{position:absolute;top:10px;right:22px;min-height:36px}
+.cm{color:light-dark(#2f7d4f,#7fcf9b)}.ds{color:light-dark(#6a5a9e,#b7a6ef)}
+dialog{border:0;padding:0;border-radius:12px;max-width:min(1200px,96vw);background:#fff}
+dialog img{display:block;max-width:100%;max-height:90vh}
+dialog::backdrop{background:#000b}
+footer{border-top:1px solid var(--line)}
+.ai-map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:center;margin-top:10px}
+.ai-map svg{width:100%;height:auto;color:var(--ink)}
+.ai-list p{margin:0 0 12px}
+@media(max-width:760px){.ai-map{grid-template-columns:minmax(0,1fr)}}
+.qs{counter-reset:q;margin-top:26px;display:grid;gap:18px}
+.q{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,2.4vw,26px)}
+.q>h3{margin-top:0;display:flex;gap:12px;align-items:baseline}
+.q>h3::before{counter-increment:q;content:counter(q);flex:none;width:30px;height:30px;border-radius:50%;background:var(--ink);color:var(--bg);font:600 15px/30px Inter,sans-serif;text-align:center}
+.q .tbl{margin:12px 0}
+.ans{background:var(--panel);border-radius:10px;padding:10px 14px;max-width:none}
+tr.hit td{background:color-mix(in srgb,var(--blue) 10%,transparent)}
+.check,.cross{padding-left:0;list-style:none;margin:8px 0}
+.check li,.cross li{padding-left:26px;position:relative;margin:7px 0}
+.check li::before{content:"✓";position:absolute;left:4px;font-weight:700;color:var(--aqua)}
+.cross li::before{content:"✕";position:absolute;left:4px;font-weight:700;color:var(--red)}
+.tag{display:inline-block;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap;background:var(--panel)}
+.tag.ok{background:color-mix(in srgb,var(--blue) 16%,transparent)}.tag.win{background:var(--ink);color:var(--bg)}.tag.no{background:color-mix(in srgb,var(--red) 14%,transparent)}
+.wiz{margin-top:12px;max-width:760px}
+.wiz .crumbs{font-size:13.5px;color:var(--mute);margin-bottom:8px}
+.wiz .wq{font:600 19px/1.3 "Inter Tight",Inter,sans-serif;margin:4px 0 12px}
+.wiz .res{border-left:4px solid var(--ink);padding:6px 14px;margin:6px 0 12px}
+.wiz .res b{font-family:"Inter Tight",Inter,sans-serif;font-size:19px;display:block;margin-bottom:4px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.strip{grid-template-columns:6.5em minmax(0,1fr) 4em}.hrow{grid-template-columns:9em minmax(0,1fr) 3.5em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+ <div class="wrap">
+  <div>
+   <h1>¿Cuándo fallará el motor?</h1>
+   <p class="lead">Un modelo de <b>Machine Learning</b> (Random Forest) que mira los sensores de un motor de inducción de 15 kW y estima la probabilidad de que falle en las próximas 72 horas y cuántas horas de vida útil le quedan.</p>
+   <div class="kpis">
+    <div class="kpi"><b>87,5 %</b><span>de las fallas detectadas a tiempo (sensibilidad)</span></div>
+    <div class="kpi"><b>88,5 %</b><span>de las alarmas fueron fallas reales (precisión)</span></div>
+    <div class="kpi"><b>±22 h</b><span>error medio al estimar la vida restante (MAE)</span></div>
+   </div>
+   <p class="small" style="margin-top:14px">Resultados sobre 30 motores que el modelo nunca vio al entrenar. Datos sintéticos generados para la clase.</p>
+  </div>
+  <div class="readout" aria-live="off">
+   <div class="readout-top"><span id="hMotor">Cargando modelo…</span><span id="hHora"></span></div>
+   <svg class="gauge" id="hGauge" viewBox="0 0 400 230" role="img" aria-label="Medidor de probabilidad de falla"></svg>
+   <div class="big" id="hRul">&nbsp;</div>
+   <div id="hStrips"></div>
+  </div>
+ </div>
+</header>
+
+<nav aria-label="Secciones"><div class="scroll">
+ <a href="#flujo">Flujo de trabajo</a><a href="#datos">Dataset</a><a href="#eda">EDA</a><a href="#preguntas">¿Necesito IA?</a><a href="#modelo">El modelo</a><a href="#entrenamiento">Entrenamiento</a><a href="#metricas">Métricas</a><a href="#simulador">Simulador</a><a href="#codigo">Código</a>
+</div></nav>
+
+<section class="band" id="flujo"><div class="wrap">
+ <h2>El flujo de trabajo de un proyecto de ML</h2>
+ <p class="lead">Todo proyecto de Machine Learning sigue, más o menos, estos nueve pasos. Cada uno corresponde a una parte del código de esta clase.</p>
+ <div class="flow">
+  <div class="step"><b>Datos</b><p>Obtener lecturas de sensores. Aquí las simulamos: 120 motores funcionando hasta fallar.</p><code>01_generar_dataset.py</code></div>
+  <div class="step"><b>EDA</b><p>Explorar: rangos, balance de clases, qué variables cambian antes de la falla.</p><code>02_eda.py</code></div>
+  <div class="step"><b>Preguntas clave</b><p>¿Qué quiero lograr? ¿Basta una regla? ¿Tengo los datos? ¿Qué se puede lograr?</p><code>sección ¿Necesito IA?</code></div>
+  <div class="step"><b>Preparación</b><p>Elegir variables de entrada (X) y objetivos (y). Evitar la fuga de información.</p><code>03 · sección 1</code></div>
+  <div class="step"><b>División</b><p>Separar motores completos: 75 % para entrenar, 25 % para probar.</p><code>03 · sección 2</code></div>
+  <div class="step"><b>Ajuste</b><p>Buscar los mejores hiperparámetros con validación cruzada y elegir el umbral de alarma.</p><code>03 · secciones 4 y 5</code></div>
+  <div class="step"><b>Entrenamiento</b><p>El bosque aprende de 25 605 lecturas de 90 motores.</p><code>rf.fit(X_train, y_train)</code></div>
+  <div class="step"><b>Evaluación</b><p>Predecir sobre 30 motores nuevos y medir con métricas.</p><code>03 · secciones 7 y 8</code></div>
+  <div class="step"><b>Despliegue</b><p>Guardar el modelo y usarlo desde una interfaz para nuevas lecturas.</p><code>04_interfaz_gui.py</code></div>
+ </div>
+</div></section>
+
+<section class="band alt" id="datos"><div class="wrap">
+ <h2>El dataset: 33 040 lecturas de 120 motores</h2>
+ <p class="lead">Cada fila es una lectura de sensores tomada cada 6 horas. Cada motor funciona desde nuevo hasta que falla, así que sabemos exactamente cuántas horas le quedaban en cada lectura.</p>
+ <h3>¿Cómo se generaron los datos?</h3>
+ <p>Cada motor recibe una vida útil oculta <span class="f">T</span> (distribución de Weibull, entre 500 y 4 000 h) y un modo de falla: <b>rodamiento</b> (45 %), <b>aislamiento</b> (35 %) o <b>sobrecarga</b> (20 %). Su desgaste crece según el índice de salud <span class="f">h = (t / T)<sup>p</sup></span>, que vale 0 cuando el motor es nuevo y 1 cuando falla. El desgaste no se mide directamente: aparece como síntomas en los sensores, más fuertes en el modo de falla de cada motor. Además, la carga cambia cada 12 h (baja, media o alta producción), así que un motor sano a plena carga también se calienta: el modelo tiene que aprender a distinguirlo.</p>
+ <h3>Variables</h3>
+ <div class="tbl scroll"><table class="stack">
+  <thead><tr><th>Variable</th><th>Unidad</th><th>Qué representa</th><th>Cómo cambia con el desgaste</th></tr></thead>
+  <tbody>
+   <tr><td><b>voltaje_V</b></td><td>V</td><td>Voltaje de línea de la red (380 V nominal)</td><td>No cambia: es una variable de control. Sirve para enseñar que no toda variable es útil.</td></tr>
+   <tr><td><b>corriente_A</b></td><td>A</td><td>Corriente de línea, I = P / (√3·V·fp)</td><td>Sube, sobre todo en sobrecarga. Depende mucho de la carga.</td></tr>
+   <tr><td><b>potencia_kW</b></td><td>kW</td><td>Potencia eléctrica absorbida</td><td>Sube al bajar la eficiencia (más pérdidas internas).</td></tr>
+   <tr><td><b>factor_potencia</b></td><td>–</td><td>Relación entre potencia activa y aparente</td><td>Baja cuando se degrada el aislamiento.</td></tr>
+   <tr><td><b>temperatura_C</b></td><td>°C</td><td>Temperatura del bobinado</td><td>Sube con el desgaste, pero también con la carga (∝ carga²) y el ambiente.</td></tr>
+   <tr><td><b>gradiente_temp_Ch</b></td><td>°C/h</td><td>Velocidad de cambio de la temperatura en las últimas 24 h</td><td>Ligeramente positivo cerca de la falla; muy ruidoso por los cambios de carga.</td></tr>
+   <tr><td><b>vibracion_mms</b></td><td>mm/s</td><td>Vibración RMS (ISO 10816: más de 7,1 es zona peligrosa)</td><td>Se dispara al final, sobre todo con rodamientos gastados.</td></tr>
+   <tr><td><b>velocidad_rpm</b></td><td>rpm</td><td>Velocidad del eje (síncrona 1 500 rpm)</td><td>Baja: el deslizamiento aumenta con la carga y con el desgaste.</td></tr>
+   <tr><td><b>temp_ambiente_C</b></td><td>°C</td><td>Temperatura de la sala (ciclo día/noche)</td><td>No cambia con el desgaste.</td></tr>
+   <tr><td><b>carga_pct</b></td><td>%</td><td>Carga mecánica respecto de la nominal</td><td>Variable de operación; en sobrecarga tiende a subir.</td></tr>
+   <tr><td><b>horas_uso</b></td><td>h</td><td>Horas de funcionamiento acumuladas</td><td>Crece siempre; un motor más usado suele estar más cerca de fallar.</td></tr>
+   <tr><td><b>rul_horas</b></td><td>h</td><td><b>Objetivo de regresión.</b> Remaining Useful Life: horas hasta la falla</td><td>Baja hasta 0. Se recorta a 500 h para entrenar.</td></tr>
+   <tr><td><b>falla_72h</b></td><td>0 / 1</td><td><b>Objetivo de clasificación.</b> 1 si el motor falla en las próximas 72 h</td><td>Solo el 4,4 % de las lecturas valen 1.</td></tr>
+  </tbody></table></div>
+ <p class="small"><span class="f">id_motor</span> y <span class="f">modo_falla</span> también están en el archivo, pero solo se usan en el EDA: en una planta real no se conoce el modo de falla antes de que ocurra.</p>
+ <h3>Muestra del archivo <span class="f">data/dataset_motores.csv</span></h3>
+ <p class="small">Primeras cuatro lecturas del motor 1 (nuevo) y sus últimas cuatro (a punto de fallar). Fíjate en la vibración, la temperatura y la velocidad.</p>
+ <div class="tbl scroll"><table><thead><tr><th class="n">id_motor</th><th class="n">horas_uso</th><th class="n">voltaje_V</th><th class="n">corriente_A</th><th class="n">potencia_kW</th><th class="n">factor_potencia</th><th class="n">temperatura_C</th><th class="n">gradiente_temp_Ch</th><th class="n">vibracion_mms</th><th class="n">velocidad_rpm</th><th class="n">temp_ambiente_C</th><th class="n">carga_pct</th><th class="">modo_falla</th><th class="n">rul_horas</th><th class="n">falla_72h</th></tr></thead><tbody><tr><td class="n">1</td><td class="n">0</td><td class="n">380.3</td><td class="n">23.02</td><td class="n">13.19</td><td class="n">0.864</td><td class="n">43.1</td><td class="n">-0.053</td><td class="n">1.66</td><td class="n">1481</td><td class="n">15.1</td><td class="n">78.8</td><td class="">sobrecarga</td><td class="n">2682</td><td class="n">0</td></tr><tr><td class="n">1</td><td class="n">6</td><td class="n">384.5</td><td class="n">20.34</td><td class="n">11.62</td><td class="n">0.852</td><td class="n">45.0</td><td class="n">0.042</td><td class="n">1.61</td><td class="n">1483</td><td class="n">22.0</td><td class="n">70.7</td><td class="">sobrecarga</td><td class="n">2676</td><td class="n">0</td></tr><tr><td class="n">1</td><td class="n">12</td><td class="n">378.6</td><td class="n">23.9</td><td class="n">13.64</td><td class="n">0.871</td><td class="n">51.0</td><td class="n">-0.002</td><td class="n">1.65</td><td class="n">1477</td><td class="n">18.2</td><td class="n">84.1</td><td class="">sobrecarga</td><td class="n">2670</td><td class="n">0</td></tr><tr><td class="n">1</td><td class="n">18</td><td class="n">381.4</td><td class="n">23.59</td><td class="n">13.27</td><td class="n">0.864</td><td class="n">40.8</td><td class="n">-0.016</td><td class="n">1.73</td><td class="n">1479</td><td class="n">11.5</td><td class="n">82.0</td><td class="">sobrecarga</td><td class="n">2664</td><td class="n">0</td></tr><tr><td class="n">1</td><td class="n">2658</td><td class="n">383.2</td><td class="n">49.69</td><td class="n">23.61</td><td class="n">0.829</td><td class="n">100.7</td><td class="n">-0.343</td><td class="n">4.68</td><td class="n">1439</td><td class="n">11.5</td><td class="n">123.6</td><td class="">sobrecarga</td><td class="n">24</td><td class="n">1</td></tr><tr><td class="n">1</td><td class="n">2664</td><td class="n">379.4</td><td class="n">25.98</td><td class="n">12.08</td><td class="n">0.821</td><td class="n">55.7</td><td class="n">-0.012</td><td class="n">4.37</td><td class="n">1454</td><td class="n">19.7</td><td class="n">63.6</td><td class="">sobrecarga</td><td class="n">18</td><td class="n">1</td></tr><tr><td class="n">1</td><td class="n">2670</td><td class="n">378.4</td><td class="n">27.55</td><td class="n">12.76</td><td class="n">0.823</td><td class="n">64.6</td><td class="n">0.465</td><td class="n">4.5</td><td class="n">1454</td><td class="n">24.6</td><td class="n">67.4</td><td class="">sobrecarga</td><td class="n">12</td><td class="n">1</td></tr><tr><td class="n">1</td><td class="n">2676</td><td class="n">380.6</td><td class="n">41.11</td><td class="n">19.43</td><td class="n">0.826</td><td class="n">81.8</td><td class="n">-0.106</td><td class="n">4.65</td><td class="n">1446</td><td class="n">17.8</td><td class="n">101.2</td><td class="">sobrecarga</td><td class="n">6</td><td class="n">1</td></tr></tbody></table></div>
+</div></section>
+
+<section class="band" id="eda"><div class="wrap">
+ <h2>Análisis exploratorio: qué nos dicen los datos</h2>
+ <p class="lead">Antes de entrenar hay que mirar. El EDA nos muestra qué variables cambian antes de una falla y qué trampas tiene el problema. Haz clic en cualquier gráfico para ampliarlo.</p>
+ <div class="figs">
+  <figure><img src="fig/eda_01_balance_clases.png" alt="Balance de clases" loading="lazy"><figcaption><b>Clases desbalanceadas.</b> Solo 4,4 % de las lecturas están a menos de 72 h de una falla. Un modelo que siempre diga «no falla» acertaría el 95 % de las veces sin servir para nada. Por eso no basta con la exactitud.</figcaption></figure>
+  <figure><img src="fig/eda_02_vida_util.png" alt="Vida útil por modo de falla" loading="lazy"><figcaption><b>Vida útil muy variable.</b> Hay motores que duran 500 h y otros 4 000 h. Las horas de uso por sí solas no alcanzan para predecir la falla: hay que mirar los síntomas.</figcaption></figure>
+  <figure class="wide"><img src="fig/eda_04_degradacion.png" alt="Curvas de degradación" loading="lazy"><figcaption><b>El gráfico más importante.</b> Los síntomas casi no cambian durante la mayor parte de la vida y se aceleran al final. Cada modo de falla tiene su firma: el rodamiento dispara la vibración; el aislamiento sube la temperatura y baja el factor de potencia; la sobrecarga sube la corriente. Esta forma no lineal favorece a los árboles de decisión.</figcaption></figure>
+  <figure class="wide"><img src="fig/eda_05_boxplots.png" alt="Boxplots sano contra por fallar" loading="lazy"><figcaption><b>Qué variables separan las clases.</b> Vibración, velocidad, factor de potencia y temperatura muestran cajas claramente distintas entre un motor sano y uno a punto de fallar. El voltaje y el gradiente casi no cambian: aportarán poco.</figcaption></figure>
+  <figure><img src="fig/eda_06_correlacion.png" alt="Matriz de correlación" loading="lazy"><figcaption><b>Variables redundantes.</b> Corriente, potencia y carga están correlacionadas a 0,97–0,99: dicen casi lo mismo. La correlación solo mide relaciones lineales, por eso la vibración aparece con apenas 0,43 aunque es la mejor señal.</figcaption></figure>
+  <figure><img src="fig/eda_07_dispersion.png" alt="Dispersión vibración contra temperatura" loading="lazy"><figcaption><b>Dos caminos hacia la falla.</b> Los puntos oscuros (pocas horas restantes) escapan hacia arriba (vibración alta) o hacia la derecha (temperatura alta). Un modelo lineal traza una sola línea; un bosque de árboles puede cortar el espacio en varias regiones.</figcaption></figure>
+  <figure><img src="fig/eda_03_histogramas.png" alt="Histogramas" loading="lazy"><figcaption><b>Distribuciones.</b> La corriente, la potencia y la temperatura tienen varias jorobas por los tres regímenes de carga. La vibración tiene una cola larga: pocos motores, muy dañados.</figcaption></figure>
+  <figure><img src="fig/eda_08_correlacion_objetivo.png" alt="Correlación con el objetivo" loading="lazy"><figcaption><b>Relación lineal con la falla.</b> Una primera idea de qué variables importan. Más adelante la comparamos con la importancia que calcula el propio modelo.</figcaption></figure>
+ </div>
+</div></section>
+
+<section class="band alt" id="preguntas"><div class="wrap">
+ <h2>Antes de elegir un modelo: ¿realmente necesitamos IA?</h2>
+ <p class="lead">«Hagámoslo con IA» no es un proyecto. Antes de hablar de Random Forest hay que responder cuatro preguntas: qué quiero lograr, si basta con una regla, con qué datos cuento y qué modelos calzan con esos datos. Al final, una quinta: qué se puede lograr de verdad.</p>
+
+ <h3>IA no es solo ChatGPT</h3>
+ <div class="ai-map">
+  <svg viewBox="0 0 560 360" role="img" aria-label="IA contiene al Machine Learning, que contiene al Deep Learning, que contiene a los modelos de lenguaje">
+   <ellipse cx="280" cy="185" rx="270" ry="170" fill="var(--steel)" opacity=".55"/>
+   <ellipse cx="315" cy="210" rx="205" ry="128" fill="var(--steel)"/>
+   <ellipse cx="350" cy="235" rx="140" ry="88" fill="var(--steel2)"/>
+   <ellipse cx="385" cy="258" rx="78" ry="48" fill="var(--ink)"/>
+   <g font-family="Inter Tight, Inter, sans-serif" font-weight="700" fill="currentColor" font-size="17">
+    <text x="60" y="80">Inteligencia artificial</text><text x="140" y="140">Machine Learning</text><text x="236" y="198">Deep Learning</text>
+    <text x="385" y="264" text-anchor="middle" fill="var(--bg)" font-size="15">LLM</text>
+   </g>
+  </svg>
+  <div class="ai-list">
+   <p><b>Inteligencia artificial:</b> cualquier sistema que toma decisiones que parecen inteligentes. Incluye reglas escritas por expertos, como «si la vibración supera 7,1 mm/s, detener el motor».</p>
+   <p><b>Machine Learning:</b> el sistema aprende la regla a partir de ejemplos en lugar de que alguien la escriba. Regresión, árboles, Random Forest, agrupamiento. <b>Aquí está nuestro problema.</b></p>
+   <p><b>Deep Learning:</b> redes neuronales de muchas capas. Brillan con imágenes, audio y señales largas, pero piden muchos datos y potencia de cálculo.</p>
+   <p><b>Modelos de lenguaje (LLM):</b> ChatGPT, Claude, Gemini. Redes enormes entrenadas con texto para leer y escribir texto. Son una parte pequeña de la IA, no toda.</p>
+  </div>
+ </div>
+
+ <div class="qs">
+  <div class="q"><h3>¿Qué quiero lograr?</h3>
+   <p>Primero el objetivo, después la herramienta. Casi todo problema de ML cae en uno de estos tipos:</p>
+   <div class="tbl scroll"><table class="stack"><thead><tr><th>Tipo de tarea</th><th>Pregunta que responde</th><th>Ejemplo en la planta</th></tr></thead><tbody>
+    <tr class="hit"><td><b>Clasificación</b></td><td>¿A qué categoría pertenece?</td><td>¿Fallará el motor en las próximas 72 h? (sí / no)</td></tr>
+    <tr class="hit"><td><b>Regresión</b></td><td>¿Cuánto vale un número?</td><td>¿Cuántas horas de vida le quedan?</td></tr>
+    <tr><td><b>Detección de anomalías</b></td><td>¿Esto es normal?</td><td>El motor se comporta distinto a como solía hacerlo</td></tr>
+    <tr><td><b>Agrupamiento</b></td><td>¿Qué casos se parecen?</td><td>Agrupar motores por su forma de trabajar</td></tr>
+    <tr><td><b>Pronóstico</b></td><td>¿Cómo seguirá la serie?</td><td>Consumo de energía de la próxima semana</td></tr>
+    <tr><td><b>Generación</b></td><td>¿Puedes crear contenido?</td><td>Redactar el informe de mantenimiento</td></tr>
+   </tbody></table></div>
+   <p class="ans"><b>Nuestro caso:</b> clasificación (avisar a tiempo) y regresión (estimar horas restantes). No queremos generar texto, así que un LLM no es la herramienta.</p>
+  </div>
+
+  <div class="q"><h3>¿Necesito Machine Learning, o basta con una regla?</h3>
+   <p>Si una fórmula o una regla conocida ya resuelve el problema, úsala: es más simple, más barata y más fácil de explicar. Probamos las reglas que usaría un técnico sobre los mismos 30 motores de prueba:</p>
+   <div class="tbl scroll"><table><thead><tr><th>Método</th><th class="n">Fallas detectadas</th><th class="n">Alarmas falsas</th><th class="n">F1</th></tr></thead><tbody>
+    <tr><td>Regla ISO 10816: vibración &gt; 7,1 mm/s</td><td class="n">47 %</td><td class="n">74 %</td><td class="n">0,33</td></tr>
+    <tr><td>Regla combinada: vibración &gt; 7,1 o temperatura &gt; 110 °C</td><td class="n">56 %</td><td class="n">72 %</td><td class="n">0,37</td></tr>
+    <tr><td>Regla amplia: vibración &gt; 4,5, temperatura &gt; 100 °C o fp &lt; 0,78</td><td class="n">84 %</td><td class="n">80 %</td><td class="n">0,33</td></tr>
+    <tr class="hit"><td><b>Random Forest</b> (aprende la regla de los datos)</td><td class="n"><b>87,5 %</b></td><td class="n"><b>11,5 %</b></td><td class="n"><b>0,88</b></td></tr>
+   </tbody></table></div>
+   <p class="ans"><b>Conclusión:</b> las reglas fijas no alcanzan. La regla ISO solo ve los rodamientos y no sabe que un motor sano a plena carga también se calienta. Si la regla hubiera funcionado, el proyecto terminaba aquí. <b>No usar ML</b> cuando: existe una ecuación (la corriente se calcula con I = P / (√3·V·fp)), una regla simple funciona, no hay datos, o la decisión exige una justificación que un modelo no puede dar.</p>
+  </div>
+
+  <div class="q"><h3>¿Con qué datos cuento?</h3>
+   <p>Sin datos no hay modelo, y el tipo de dato decide la familia de modelos. La lista de revisión:</p>
+   <ul class="check">
+    <li><b>¿Hay datos históricos?</b> Sí: 33 040 lecturas de 120 motores.</li>
+    <li><b>¿Incluyen la respuesta que quiero predecir (etiqueta)?</b> Sí: sabemos cuándo falló cada motor. Sin ese registro solo podríamos detectar anomalías, no anticipar fallas.</li>
+    <li><b>¿Hay suficientes ejemplos del evento?</b> 120 fallas y 1 440 lecturas cercanas a ellas. En una planta real este suele ser el gran problema: los motores fallan poco y casi nadie registra cuándo.</li>
+    <li><b>¿Los sensores miden los síntomas?</b> Sí: vibración, temperatura, corriente y factor de potencia cambian con el desgaste. Si solo midiéramos el voltaje, ningún modelo podría predecir nada.</li>
+    <li><b>¿Qué forma tienen?</b> Una tabla de números. Esto apunta a ML clásico, no a Deep Learning.</li>
+   </ul>
+   <div class="tbl scroll"><table class="stack"><thead><tr><th>Si tus datos son…</th><th>Familia de modelos habitual</th></tr></thead><tbody>
+    <tr class="hit"><td>Una tabla de números o categorías, con etiqueta</td><td>ML supervisado: regresión, árboles, Random Forest, Gradient Boosting</td></tr>
+    <tr><td>Una tabla sin etiqueta</td><td>No supervisado: detección de anomalías, agrupamiento (K-means)</td></tr>
+    <tr><td>Imágenes o termografías</td><td>Deep Learning: redes convolucionales (CNN)</td></tr>
+    <tr><td>Señales largas y de alta frecuencia (vibración cruda a 10 kHz)</td><td>Procesamiento de señales + ML, o redes LSTM / CNN 1D</td></tr>
+    <tr><td>Texto (informes, órdenes de trabajo)</td><td>Modelos de lenguaje (LLM) o clasificadores de texto</td></tr>
+   </tbody></table></div>
+  </div>
+
+  <div class="q"><h3>¿Qué modelos dispongo? Los candidatos</h3>
+   <p>Con las tres respuestas anteriores (clasificar y estimar, las reglas no alcanzan, tabla numérica etiquetada de tamaño medio) filtramos la lista:</p>
+   <div class="tbl scroll"><table class="stack"><thead><tr><th>Modelo</th><th>Decisión</th><th>Motivo</th></tr></thead><tbody>
+    <tr><td><b>Regla fija</b></td><td><span class="tag ref">Referencia</span></td><td>Ya la probamos: punto de comparación, insuficiente.</td></tr>
+    <tr><td><b>Regresión logística / lineal</b></td><td><span class="tag ok">Candidato</span></td><td>Simple y rápida; la mantenemos como referencia.</td></tr>
+    <tr><td><b>Árbol de decisión</b></td><td><span class="tag ok">Candidato</span></td><td>Muy explicable, pero inestable y propenso a memorizar.</td></tr>
+    <tr class="hit"><td><b>Random Forest</b></td><td><span class="tag win">Elegido</span></td><td>Buen equilibrio entre precisión, robustez y facilidad de explicar.</td></tr>
+    <tr><td><b>Gradient Boosting</b></td><td><span class="tag ok">Candidato</span></td><td>Suele rendir parecido o un poco mejor; más difícil de ajustar.</td></tr>
+    <tr><td><b>K-means / anomalías</b></td><td><span class="tag no">Descartado</span></td><td>No aprovecha las etiquetas de falla que sí tenemos.</td></tr>
+    <tr><td><b>Redes LSTM (Deep Learning)</b></td><td><span class="tag no">Descartado</span></td><td>120 motores son pocos para una red profunda, y es una caja negra.</td></tr>
+    <tr><td><b>Redes CNN</b></td><td><span class="tag no">Descartado</span></td><td>No tenemos imágenes.</td></tr>
+    <tr><td><b>LLM (ChatGPT y similares)</b></td><td><span class="tag no">Descartado</span></td><td>Trabajan con texto; no aprenden de 33 000 lecturas de sensores ni entregan una probabilidad de falla confiable.</td></tr>
+   </tbody></table></div>
+  </div>
+
+  <div class="q"><h3>¿Qué se puede lograr de verdad?</h3>
+   <div class="cols" style="margin-top:6px">
+    <div class="card"><h3 style="font-size:17px">Sí se puede</h3><ul class="check"><li>Avisar con unos 3 días de anticipación que un motor va a fallar.</li><li>Estimar las horas restantes una vez que aparecen los síntomas.</li><li>Mostrar qué sensores pesan más en la decisión.</li></ul></div>
+    <div class="card"><h3 style="font-size:17px">No se puede (con estos datos)</h3><ul class="cross"><li>Predecir la vida de un motor nuevo, sin síntomas: por eso recortamos a «500 h o más».</li><li>Decir qué pieza falla: no entrenamos para eso, aunque se podría si el modo de falla se registra.</li><li>Usar el modelo en un motor distinto (otra potencia, otra máquina) sin volver a entrenar.</li><li>Reemplazar la inspección del técnico: el modelo prioriza, no repara.</li></ul></div>
+   </div>
+  </div>
+ </div>
+
+ <h3>Asistente: ¿mi problema necesita IA?</h3>
+ <p>Para usar en clase con otros problemas. Respondan las preguntas y vean qué tipo de solución corresponde.</p>
+ <div class="wiz card" id="wiz"></div>
+</div></section>
+
+<section class="band" id="modelo"><div class="wrap">
+ <h2>El modelo: Random Forest (bosque aleatorio)</h2>
+ <p class="lead">Un Random Forest es un grupo de árboles de decisión. Cada árbol hace preguntas simples sobre los sensores («¿vibración &gt; 6,2 mm/s?») hasta llegar a una respuesta. Cada árbol aprende con una muestra distinta de los datos, y el bosque promedia sus respuestas.</p>
+ <svg viewBox="0 0 900 270" style="width:100%;max-width:900px;display:block;margin:18px 0" role="img" aria-label="Esquema de un Random Forest">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  <g fill="none" stroke="currentColor" stroke-width="1.5" opacity=".5">
+   <path d="M110 46V62M300 46V62M490 46V62" marker-end="url(#ar)"/>
+  </g>
+  <g font-family="Inter, sans-serif" font-size="13" fill="currentColor">
+   <rect x="30" y="10" width="560" height="36" rx="8" fill="none" stroke="currentColor" opacity=".4"/>
+   <text x="310" y="33" text-anchor="middle">Lectura nueva: vibración 7,4 · temp 96 °C · fp 0,79 · 1 452 rpm …</text>
+  </g>
+  <g id="tree"><g stroke="currentColor" stroke-width="1.5" opacity=".55"><path d="M80 90L50 140M80 90L110 140M110 140L90 190M110 140L130 190"/></g>
+   <circle cx="80" cy="88" r="11" fill="var(--ink)"/><circle cx="50" cy="142" r="9" fill="var(--steel2)"/><circle cx="110" cy="142" r="9" fill="var(--ink)"/><circle cx="90" cy="192" r="9" fill="var(--steel2)"/><circle cx="130" cy="192" r="9" fill="var(--red)"/></g>
+  <use href="#tree" x="190"/><use href="#tree" x="380"/>
+  <g font-family="Inter, sans-serif" font-size="13" fill="currentColor" text-anchor="middle">
+   <text x="95" y="228">Árbol 1: 0,92</text><text x="285" y="228">Árbol 2: 0,71</text><text x="475" y="228">… árbol 50: 0,88</text>
+  </g>
+  <path d="M590 140H650" stroke="currentColor" stroke-width="1.5" opacity=".5" marker-end="url(#ar)" style="color:var(--ink)"/>
+  <rect x="660" y="92" width="225" height="96" rx="12" fill="var(--steel)"/>
+  <g font-family="Inter Tight, Inter, sans-serif" fill="currentColor" text-anchor="middle"><text x="772" y="124" font-size="14">Promedio del bosque</text><text x="772" y="160" font-size="30" font-weight="700" fill="var(--red)">84 %</text><text x="772" y="180" font-size="12" font-family="Inter, sans-serif">probabilidad de falla</text></g>
+ </svg>
+ <h3>¿Por qué elegimos Random Forest?</h3>
+ <div class="cols">
+  <div class="card"><h3>Datos tabulares</h3><p>Nuestros datos son una tabla: filas de lecturas y columnas de sensores. Es el terreno donde los bosques de árboles funcionan mejor.</p></div>
+  <div class="card"><h3>Relaciones no lineales</h3><p>La vibración se dispara al final y hay varios caminos hacia la falla. Los árboles cortan el espacio en regiones; una recta no puede.</p></div>
+  <div class="card"><h3>Poca preparación</h3><p>No hay que normalizar ni escalar: las preguntas «¿x &gt; umbral?» funcionan igual con voltios que con rpm.</p></div>
+  <div class="card"><h3>Resistente al ruido</h3><p>Un árbol solo memoriza el ruido de los sensores. Promediar 50 árboles distintos lo cancela.</p></div>
+  <div class="card"><h3>Interpretable</h3><p>Dice qué variables usó más (importancia) y cada árbol se puede dibujar y leer como un diagrama de decisiones.</p></div>
+  <div class="card"><h3>Dos tareas, un método</h3><p>El mismo algoritmo sirve para clasificar (¿falla en 72 h?) y para hacer regresión (¿cuántas horas quedan?).</p></div>
+ </div>
+ <p class="small" style="margin-top:18px">La comparación con los demás candidatos está en <a href="#preguntas">¿Necesito IA?</a>; en las métricas se ve que el bosque supera a la regresión logística (F1 0,88 contra 0,81) y a las reglas fijas.</p>
+</div></section>
+
+<section class="band alt" id="entrenamiento"><div class="wrap">
+ <h2>Entrenamiento y ajuste</h2>
+ <h3>1. De dónde salen los datos y qué ve el modelo</h3>
+ <p>El script <span class="f">03_entrenar_modelo.py</span> lee <span class="f">data/dataset_motores.csv</span>. Las <b>entradas (X)</b> son las 11 variables de sensores y operación. Los <b>objetivos (y)</b> son <span class="f">falla_72h</span> para el clasificador y <span class="f">rul_horas</span> (recortado a 500 h) para el regresor. No usamos <span class="f">modo_falla</span> como entrada: sería hacer trampa, porque en la vida real no se conoce de antemano.</p>
+ <p class="note"><b>¿Por qué recortar la vida restante a 500 h?</b> Un motor con 2 500 h por delante y otro con 1 500 h se ven iguales en los sensores: todavía no hay síntomas. Es imposible distinguirlos, así que el modelo aprende a decir «500 h o más» mientras el motor está sano.</p>
+ <h3>2. Dónde entrena: división por motor</h3>
+ <p>Separamos <b>motores completos</b>, no filas al azar. Si mezcláramos filas, el modelo vería lecturas del mismo motor al entrenar y al probar, y las métricas saldrían infladas. Cada cuadrado es un motor:</p>
+ <div class="dots" id="dots"></div>
+ <div class="legend"><span style="--c:var(--blue)">Entrenamiento: 90 motores, 25 605 lecturas</span><span style="--c:var(--orange)">Prueba: 30 motores, 7 435 lecturas (nunca vistos)</span></div>
+ <h3>3. Cómo se ajusta: búsqueda de hiperparámetros</h3>
+ <p>Los <b>hiperparámetros</b> son perillas que fijamos antes de entrenar: <span class="f">max_depth</span> (cuántas preguntas seguidas hace cada árbol) y <span class="f">min_samples_leaf</span> (cuántas lecturas mínimas hay en cada respuesta final, para no memorizar). <span class="f">GridSearchCV</span> prueba las 6 combinaciones con <b>validación cruzada de 5 grupos</b> (<span class="f">GroupKFold</span>): entrena con 4 grupos de motores, valida con el quinto y rota. Gana la combinación con mejor F1 promedio:</p>
+ <div id="grid" style="max-width:640px"></div>
+ <h3>4. Umbral de alarma</h3>
+ <div class="figs" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+  <figure><img src="fig/mod_00_ajuste_umbral.png" alt="Ajuste del umbral" loading="lazy"><figcaption><b>¿Desde qué probabilidad damos la alarma?</b> El bosque entrega un porcentaje. Con validación cruzada (solo con datos de entrenamiento) el mejor F1 se logra con un umbral de <b>40 %</b>, no con el 50 % por defecto: como las fallas son raras, conviene ser un poco más sensible.</figcaption></figure>
+  <div class="card"><h3>El entrenamiento en sí</h3><p>Con los mejores hiperparámetros (<span class="f">max_depth=12</span>, <span class="f">min_samples_leaf=5</span>) se entrena el bosque final de <b>50 árboles</b> con las 25 605 lecturas de entrenamiento. Es una sola línea:</p><p><span class="f">rf_clf.fit(X_train, yc_train)</span></p><p>El regresor de vida restante se entrena igual: <span class="f">rf_reg.fit(X_train, yr_train)</span>, con 60 árboles de profundidad 9. Todo el script tarda unos 20 segundos en un computador normal.</p></div>
+ </div>
+</div></section>
+
+<section class="band" id="metricas"><div class="wrap">
+ <h2>Pruebas y métricas</h2>
+ <p class="lead">Ahora el modelo predice sobre los 30 motores de prueba y comparamos sus respuestas con lo que realmente pasó. Todo parte de la matriz de confusión.</p>
+ <div class="figs" style="grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)">
+  <figure><img src="fig/mod_01_matriz_confusion.png" alt="Matriz de confusión" loading="lazy"><figcaption><b>Matriz de confusión.</b> De 360 lecturas a menos de 72 h de una falla, detectó 315 y se le escaparon 45. Dio 41 falsas alarmas entre 7 075 lecturas normales.</figcaption></figure>
+  <div>
+   <div class="cols" style="margin-top:0;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+    <div class="card"><h3>Sensibilidad (recall)</h3><div class="val">87,5 %</div><p><span class="f">VP / (VP + FN)</span> = 315 / 360. De todas las fallas reales, ¿cuántas detectó? <b>La más importante en mantenimiento:</b> una falla no detectada detiene la producción.</p></div>
+    <div class="card"><h3>Precisión</h3><div class="val">88,5 %</div><p><span class="f">VP / (VP + FP)</span> = 315 / 356. Cuando suena la alarma, ¿qué tan seguido es cierta? Pocas falsas alarmas evitan que el equipo deje de creerle.</p></div>
+    <div class="card"><h3>F1</h3><div class="val">0,88</div><p>Media armónica de precisión y sensibilidad. Solo es alta si ambas lo son: ideal con clases desbalanceadas.</p></div>
+    <div class="card"><h3>Exactitud (accuracy)</h3><div class="val">98,8 %</div><p><span class="f">(VP + VN) / total</span>. Parece excelente, pero el modelo «tonto» ya tiene 95,2 %. Con clases desbalanceadas engaña.</p></div>
+   </div>
+  </div>
+  <figure class="wide"><img src="fig/mod_06_comparacion_modelos.png" alt="Comparación de modelos" loading="lazy"><figcaption><b>Comparación con modelos de referencia.</b> El modelo que siempre dice «no falla» tiene 95 % de exactitud y 0 % de sensibilidad. La regresión logística detecta el 81 %; el Random Forest, el 87,5 % con menos falsas alarmas.</figcaption></figure>
+  <figure class="wide"><img src="fig/mod_02_roc_pr.png" alt="Curvas ROC y precisión-sensibilidad" loading="lazy"><figcaption><b>Curvas ROC y precisión–sensibilidad.</b> Muestran el comportamiento con todos los umbrales posibles. <b>AUC-ROC = 0,998</b>: si tomamos al azar una lectura cercana a la falla y una normal, el modelo le da más probabilidad a la primera el 99,8 % de las veces. La curva precisión–sensibilidad es más exigente con clases raras y ahí se nota mejor la ventaja del bosque.</figcaption></figure>
+ </div>
+ <p class="note" style="margin-top:22px"><b>La métrica que le importa a la planta:</b> mirando motor por motor, los 30 motores de prueba recibieron una alarma antes de fallar. La primera alarma llegó entre 42 y 180 horas antes de la falla (mediana: 73 h). Las 45 lecturas «no detectadas» de la matriz son, sobre todo, las primeras horas de la ventana de 72 h, cuando el motor todavía no muestra síntomas claros.</p>
+ <h3>Métricas de la vida útil restante (regresión)</h3>
+ <div class="cols">
+  <div class="card"><h3>MAE</h3><div class="val">22,4 h</div><p>Error absoluto medio: en promedio la estimación se equivoca por 22 horas. En la zona crítica (menos de 200 h reales) el error sube a 37,6 h.</p></div>
+  <div class="card"><h3>RMSE</h3><div class="val">41,6 h</div><p>Raíz del error cuadrático medio. Castiga más los errores grandes; que sea casi el doble del MAE indica que hay algunos errores grandes aislados.</p></div>
+  <div class="card"><h3>R²</h3><div class="val">0,917</div><p>El modelo explica el 91,7 % de la variación de la vida restante. 1 sería perfecto; 0 equivale a predecir siempre el promedio.</p></div>
+ </div>
+ <div class="figs">
+  <figure class="wide"><img src="fig/mod_04_rul_real_vs_pred.png" alt="RUL real contra predicho" loading="lazy"><figcaption><b>Real contra predicho.</b> Los puntos siguen la diagonal. La nube en 500 h son los motores sanos, que el modelo reconoce bien; la dispersión es mayor en la zona media, donde los síntomas recién empiezan.</figcaption></figure>
+  <figure><img src="fig/mod_03_importancia.png" alt="Importancia de variables" loading="lazy"><figcaption><b>¿En qué se fija el modelo?</b> Vibración, velocidad y factor de potencia concentran casi toda la importancia. Voltaje y temperatura ambiente casi no aportan, como anticipó el EDA. El regresor se apoya sobre todo en la velocidad, que baja de forma suave con el desgaste.</figcaption></figure>
+  <figure><img src="fig/mod_05_seguimiento_motor.png" alt="Seguimiento de un motor de prueba" loading="lazy"><figcaption><b>Un motor de prueba en el tiempo.</b> La probabilidad se mantiene en cero casi toda su vida, cruza el umbral unas 50 h antes de la falla, y la vida restante estimada baja junto con la real.</figcaption></figure>
+ </div>
+</div></section>
+
+<section class="band alt" id="simulador"><div class="wrap">
+ <h2>Simulador: el modelo entrenado en acción</h2>
+ <p class="lead">Estos son los 110 árboles que entrenamos en Python, exportados a esta página. Mueve los sensores o carga una lectura real de un motor de prueba, y el modelo responde al instante.</p>
+ <div class="sim">
+  <div class="card">
+   <div class="btns" role="group" aria-label="Cargar lectura real">
+    <button data-p="sano">Lectura real: motor sano</button><button data-p="medio">Desgastado</button><button data-p="final">Falla inminente</button>
+   </div>
+   <div class="real" id="sReal">Elige una lectura real o mueve los deslizadores.</div>
+   <div id="sliders"></div>
+  </div>
+  <div class="card">
+   <svg class="gauge" id="sGauge" viewBox="0 0 400 230" role="img" aria-label="Probabilidad de falla"></svg>
+   <div class="state" id="sState"></div>
+   <div class="big" id="sRul" style="font-size:22px"></div>
+   <div class="small" id="sFecha" style="text-align:center"></div>
+   <div class="reco" id="sReco"></div>
+   <h3 style="font-size:16px">Votos de los 50 árboles del clasificador</h3>
+   <div class="votes" id="sVotes"></div>
+   <div class="vlab"><span>0 %</span><span>probabilidad que da cada árbol</span><span>100 %</span></div>
+   <p class="small" id="sVoteTxt"></p>
+  </div>
+ </div>
+ <h3>Reproducir un motor de prueba completo</h3>
+ <p>Elige uno de los motores de prueba y mira cómo cambian la probabilidad de falla y la vida restante estimada a lo largo de toda su vida. La línea roja vertical es el momento real de la falla.</p>
+ <div class="btns" id="pbBtns"></div>
+ <div class="btns"><button id="pbPlay">▶ Reproducir</button><input type="range" id="pbPos" min="0" max="100" value="0" aria-label="Posición en el tiempo" style="flex:1 1 240px"></div>
+ <div class="fig chart" id="pbFig" style="min-height:380px"><svg id="pbSvg"></svg></div>
+ <div class="legend small" style="margin-top:8px"><span style="--c:var(--blue)">Probabilidad de falla en 72 h</span><span style="--c:var(--aqua)">Vida restante estimada</span><span style="--c:var(--mute)">Vida restante real (recortada a 500 h)</span></div>
+ <p class="small">En el computador, el mismo modelo se usa con la interfaz de escritorio <span class="f">04_interfaz_gui.py</span> (Tkinter), que carga <span class="f">modelos/modelo_motor.joblib</span>.</p>
+</div></section>
+
+<section class="band" id="codigo"><div class="wrap">
+ <h2>El código completo</h2>
+ <p class="lead">Cuatro scripts en Python, comentados línea a línea. Se ejecutan en orden desde la carpeta del proyecto.</p>
+ <div class="codebox"><pre><code>pip install numpy pandas scikit-learn matplotlib seaborn joblib
+python 01_generar_dataset.py    # crea data/dataset_motores.csv
+python 02_eda.py                # crea figuras/eda_*.png
+python 03_entrenar_modelo.py    # entrena, evalúa y guarda modelos/
+python 04_interfaz_gui.py       # abre la interfaz gráfica</code></pre></div>
+ <div class="tabs" role="tablist">
+  <button class="on" data-c="0">01_generar_dataset.py</button><button data-c="1">02_eda.py</button><button data-c="2">03_entrenar_modelo.py</button><button data-c="3">04_interfaz_gui.py</button>
+ </div>
+ <div class="codebox"><button class="copy" id="copy">Copiar</button><pre><code id="code"></code></pre></div>
+ <h3>Para cerrar la clase</h3>
+ <div class="cols">
+  <div class="card"><h3>Preguntas para el curso</h3><p>¿Qué preferirías en tu planta: 10 falsas alarmas o una falla no detectada? ¿Cómo cambiarías el umbral? ¿Qué pasa si quitamos la vibración?</p></div>
+  <div class="card"><h3>Limitaciones</h3><p>Los datos son sintéticos y más limpios que los reales. En una planta habría sensores que fallan, datos faltantes, mantenimientos intermedios y muchas menos fallas registradas.</p></div>
+  <div class="card"><h3>Siguientes pasos</h3><p>Agregar variables de tendencia (medias móviles de 24 h), probar Gradient Boosting, y conectar el modelo a lecturas reales vía MQTT o un PLC.</p></div>
+ </div>
+</div></section>
+
+<footer class="band small"><div class="wrap">Material de clase: introducción al Machine Learning aplicado al mantenimiento predictivo. Datos generados por simulación; no corresponden a motores reales.</div></footer>
+
+<dialog id="dlg"><img id="dlgImg" alt=""></dialog>
+
+<script id="codes" type="application/json">["# -*- coding: utf-8 -*-\n\"\"\"\n=====================================================================\n PASO 1 · GENERACIÓN DEL DATASET SINTÉTICO DE MOTORES ELÉCTRICOS\n=====================================================================\nObjetivo\n--------\nCrear un conjunto de datos *realista pero inventado* (sintético) que\nimite las lecturas de sensores de una flota de motores de inducción\ntrifásicos (380 V, 15 kW, 4 polos ≈ 1470 rpm) que funcionan desde\nnuevos hasta que FALLAN (\"run-to-failure\").\n\n¿Por qué sintético?\n  · En clase no siempre tenemos datos reales de fallas (son escasos\n    y caros: ¡hay que romper motores!).\n  · Al generarlos nosotros SABEMOS la verdad, así podemos comprobar\n    si el modelo aprende lo correcto.\n\nIdea física (muy resumida)\n--------------------------\nCada motor tiene una vida útil T (horas) que no conoce nadie.\nA medida que pasa el tiempo t, el motor se \"desgasta\" según un\níndice de salud  h = (t / T) ** p   (h = 0 nuevo, h = 1 falla).\nEse desgaste NO se ve directamente: se manifiesta en los sensores:\n\n  · Rodamientos gastados   -> sube la VIBRACIÓN\n  · Aislamiento degradado  -> sube la TEMPERATURA, baja el factor de potencia\n  · Sobrecarga / pérdidas  -> sube la CORRIENTE y la POTENCIA absorbida\n\nEl modelo de ML tendrá que \"adivinar\" el desgaste mirando solo los\nsensores. ¡Eso es exactamente lo que se hace en mantenimiento\npredictivo real!\n\nSalida\n------\n  data/dataset_motores.csv   (una fila = una lectura cada 6 horas)\n\nEjecutar:   python 01_generar_dataset.py\n\"\"\"\n\n# ---------------------------------------------------------------\n# 1) LIBRERÍAS\n# ---------------------------------------------------------------\nimport os                 # para crear carpetas\nimport numpy as np        # cálculo numérico y números aleatorios\nimport pandas as pd       # tablas de datos (DataFrame)\n\n# ---------------------------------------------------------------\n# 2) PARÁMETROS GENERALES DE LA SIMULACIÓN\n# ---------------------------------------------------------------\nSEMILLA = 42              # semilla: hace que el azar sea REPETIBLE\nN_MOTORES = 120           # cuántos motores simulamos (la \"flota\")\nPASO_HORAS = 6            # cada cuántas horas se toma una lectura\nVENTANA_FALLA = 72        # horas: \"¿fallará en las próximas 72 h?\"\n\n# Datos de placa del motor (valores nominales)\nV_NOM = 380.0             # voltaje de línea [V]\nP_NOM = 15.0              # potencia mecánica nominal [kW]\nRPM_SINC = 1500.0         # velocidad síncrona 4 polos a 50 Hz [rpm]\n\nrng = np.random.default_rng(SEMILLA)   # generador de números aleatorios\n\n# Modos de falla posibles y su probabilidad de ocurrencia\nMODOS = [\"rodamiento\", \"aislamiento\", \"sobrecarga\"]\nPROB_MODOS = [0.45, 0.35, 0.20]\n\n\ndef simular_motor(id_motor: int) -> pd.DataFrame:\n    \"\"\"Simula UN motor desde que es nuevo (t=0) hasta que falla (t=T).\n\n    Devuelve un DataFrame con todas sus lecturas.\n    \"\"\"\n    # -----------------------------------------------------------\n    # 2.1) Características \"ocultas\" del motor (el modelo NO las ve)\n    # -----------------------------------------------------------\n    # Vida útil T: distribución de Weibull (la clásica en confiabilidad).\n    # Forma 2.2 -> fallas por desgaste; escala ~1800 h.\n    T = float(np.clip(1800 * rng.weibull(2.2), 500, 4000))\n\n    # Cómo se acelera el desgaste (p grande = desgaste tardío y brusco)\n    p = rng.uniform(2.0, 3.5)\n\n    # Modo de falla dominante de este motor\n    modo = rng.choice(MODOS, p=PROB_MODOS)\n\n    # Factores que amplifican cada síntoma según el modo de falla\n    # (el síntoma \"propio\" del modo es fuerte; los demás, débiles)\n    f_vib = 1.8 if modo == \"rodamiento\" else 0.4\n    f_tmp = 1.7 if modo == \"aislamiento\" else 0.5\n    f_cor = 1.6 if modo == \"sobrecarga\" else 0.5\n\n    # Carga de trabajo típica de este motor (cada máquina es distinta)\n    carga_base = rng.uniform(60, 90)          # [% de la nominal]\n\n    # -----------------------------------------------------------\n    # 2.2) Línea de tiempo: lecturas cada PASO_HORAS hasta la falla\n    # -----------------------------------------------------------\n    t = np.arange(0, T, PASO_HORAS)           # horas de uso\n    n = len(t)\n    h = (t / T) ** p                          # índice de salud 0 → 1\n\n    # -----------------------------------------------------------\n    # 2.3) Variables de operación (no dependen del desgaste)\n    # -----------------------------------------------------------\n    # Temperatura ambiente: ciclo día/noche (24 h) + ruido\n    temp_amb = 18 + 6 * np.sin(2 * np.pi * t / 24) + rng.normal(0, 1.5, n)\n\n    # Carga (%): el proceso productivo cambia de \"régimen\" cada 12 h\n    # (baja, media o alta producción) + pequeñas variaciones.\n    # ¡Esto hace el problema más difícil! Un motor SANO a carga alta\n    # también se calienta y consume más corriente.\n    bloques = int(np.ceil(n / 2)) + 1                    # 2 lecturas = 12 h\n    regimen = rng.choice([0.6, 1.0, 1.3], size=bloques, p=[0.3, 0.45, 0.25])\n    carga = carga_base * np.repeat(regimen, 2)[:n] + rng.normal(0, 4, n)\n    if modo == \"sobrecarga\":\n        carga = carga + 20 * h\n    carga = np.clip(carga, 30, 125)\n\n    # Voltaje de la red: nominal + pequeñas fluctuaciones\n    voltaje = V_NOM + rng.normal(0, 4, n)\n\n    # -----------------------------------------------------------\n    # 2.4) Variables que SÍ reflejan el desgaste (síntomas)\n    # -----------------------------------------------------------\n    # Eficiencia: baja al aumentar las pérdidas internas\n    eficiencia = 0.91 - 0.08 * h * f_cor + rng.normal(0, 0.004, n)\n\n    # Factor de potencia: baja cuando se degrada el aislamiento\n    fp = 0.86 - 0.07 * h * f_tmp + rng.normal(0, 0.006, n)\n    fp = np.clip(fp, 0.55, 0.95)\n\n    # Potencia ELÉCTRICA absorbida [kW] = potencia mecánica / eficiencia\n    potencia = P_NOM * (carga / 100) / eficiencia + rng.normal(0, 0.15, n)\n\n    # Corriente de línea [A]: P = √3 · V · I · fp  →  I = P / (√3 · V · fp)\n    corriente = (potencia * 1000) / (np.sqrt(3) * voltaje * fp)\n    corriente = corriente * (1 + 0.10 * h * f_cor) + rng.normal(0, 0.3, n)\n\n    # Temperatura del bobinado [°C]: ambiente + calentamiento por carga\n    # (∝ I²) + calentamiento extra por desgaste\n    temperatura = (temp_amb\n                   + 45 * (carga / 100) ** 2\n                   + 40 * h * f_tmp\n                   + rng.normal(0, 1.2, n))\n\n    # Gradiente de temperatura [°C/h]: velocidad con que sube (o baja) la\n    # temperatura en las ÚLTIMAS 24 h. Primero suavizamos la temperatura con\n    # una media móvil de 24 h (así se elimina el ciclo día/noche) y luego\n    # comparamos con el valor de hace 24 h.\n    lect_24h = int(24 / PASO_HORAS)                       # 4 lecturas = 24 h\n    temp_suave = pd.Series(temperatura).rolling(lect_24h, min_periods=1).mean()\n    gradiente = (temp_suave.diff(lect_24h) / 24).fillna(0).to_numpy()\n    gradiente = gradiente + rng.normal(0, 0.05, n)        # ruido del sensor\n\n    # Vibración RMS [mm/s] (norma ISO 10816: > 7,1 mm/s es zona peligrosa)\n    vibracion = 1.6 + 7 * (h ** 1.5) * f_vib + np.abs(rng.normal(0, 0.25, n))\n\n    # Velocidad [rpm]: el deslizamiento crece con la carga y el desgaste\n    rpm = RPM_SINC - 25 * (carga / 100) - 30 * h + rng.normal(0, 2, n)\n\n    # -----------------------------------------------------------\n    # 2.5) Variables OBJETIVO (lo que queremos predecir)\n    # -----------------------------------------------------------\n    rul = T - t                                   # Remaining Useful Life [h]\n    falla_72h = (rul <= VENTANA_FALLA).astype(int)  # 1 = falla pronto\n\n    return pd.DataFrame({\n        \"id_motor\": id_motor,\n        \"horas_uso\": t,\n        \"voltaje_V\": voltaje.round(1),\n        \"corriente_A\": corriente.round(2),\n        \"potencia_kW\": potencia.round(2),\n        \"factor_potencia\": fp.round(3),\n        \"temperatura_C\": temperatura.round(1),\n        \"gradiente_temp_Ch\": gradiente.round(3),\n        \"vibracion_mms\": vibracion.round(2),\n        \"velocidad_rpm\": rpm.round(0),\n        \"temp_ambiente_C\": temp_amb.round(1),\n        \"carga_pct\": carga.round(1),\n        \"modo_falla\": modo,            # información \"oculta\" (solo para el EDA)\n        \"rul_horas\": rul.round(0),     # objetivo de REGRESIÓN\n        \"falla_72h\": falla_72h,        # objetivo de CLASIFICACIÓN\n    })\n\n\n# ---------------------------------------------------------------\n# 3) SIMULAR TODA LA FLOTA Y GUARDAR\n# ---------------------------------------------------------------\nif __name__ == \"__main__\":\n    # Simulamos cada motor y unimos todas las tablas en una sola\n    df = pd.concat([simular_motor(i + 1) for i in range(N_MOTORES)],\n                   ignore_index=True)\n\n    os.makedirs(\"data\", exist_ok=True)\n    ruta = os.path.join(\"data\", \"dataset_motores.csv\")\n    df.to_csv(ruta, index=False)\n\n    # Resumen por pantalla\n    print(f\"Dataset guardado en: {ruta}\")\n    print(f\"Filas (lecturas): {len(df):,}   Columnas: {df.shape[1]}\")\n    print(f\"Motores simulados: {df['id_motor'].nunique()}\")\n    print(f\"% de lecturas 'falla en 72 h': {100 * df['falla_72h'].mean():.1f} %\")\n    print(df.head())\n", "# -*- coding: utf-8 -*-\n\"\"\"\n=====================================================================\n PASO 2 · ANÁLISIS EXPLORATORIO DE DATOS (EDA)\n=====================================================================\nAntes de entrenar CUALQUIER modelo hay que MIRAR los datos.\nEl EDA responde preguntas como:\n  · ¿Qué variables tengo y en qué rangos se mueven?\n  · ¿Están balanceadas las clases (motores sanos vs. por fallar)?\n  · ¿Qué variables cambian cuando el motor se acerca a la falla?\n  · ¿Hay variables muy correlacionadas (redundantes)?\n\nEntrada : data/dataset_motores.csv   (creado en el paso 1)\nSalida  : figuras/eda_*.png          (gráficos para la clase)\n\nEjecutar:   python 02_eda.py\n\"\"\"\n\nimport os\nimport numpy as np\nimport pandas as pd\nimport matplotlib\nmatplotlib.use(\"Agg\")              # genera imágenes sin abrir ventanas\nimport matplotlib.pyplot as plt\nimport seaborn as sns\n\n# ---------------------------------------------------------------\n# Estilo de los gráficos (colores consistentes en toda la clase)\n# ---------------------------------------------------------------\nAZUL, NARANJA, AQUA = \"#257de0\", \"#f47230\", \"#00b894\"\nGRIS = \"#666666\"\nplt.rcParams.update({\n    \"figure.dpi\": 110, \"savefig.dpi\": 130, \"font.size\": 10,\n    \"axes.spines.top\": False, \"axes.spines.right\": False,\n    \"axes.edgecolor\": \"#bbbbbb\", \"axes.labelcolor\": \"#333333\",\n    \"xtick.color\": GRIS, \"ytick.color\": GRIS,\n    \"axes.grid\": True, \"axes.axisbelow\": True, \"grid.color\": \"#ececec\", \"grid.linewidth\": 0.8,\n})\nCOLOR_MODO = {\"rodamiento\": AZUL, \"aislamiento\": NARANJA, \"sobrecarga\": AQUA}\n\n# Variables de sensores (las que verá el modelo)\nSENSORES = [\"voltaje_V\", \"corriente_A\", \"potencia_kW\", \"factor_potencia\",\n            \"temperatura_C\", \"gradiente_temp_Ch\", \"vibracion_mms\",\n            \"velocidad_rpm\", \"temp_ambiente_C\", \"carga_pct\", \"horas_uso\"]\n\nos.makedirs(\"figuras\", exist_ok=True)\n\n\ndef guardar(nombre):\n    \"\"\"Guarda la figura actual en la carpeta 'figuras'.\"\"\"\n    plt.tight_layout()\n    plt.savefig(os.path.join(\"figuras\", nombre), bbox_inches=\"tight\",\n                facecolor=\"white\")\n    plt.close()\n    print(\"  ✓\", nombre)\n\n\n# ---------------------------------------------------------------\n# 1) CARGA DE DATOS\n# ---------------------------------------------------------------\ndf = pd.read_csv(os.path.join(\"data\", \"dataset_motores.csv\"))\nprint(\"Dimensiones:\", df.shape)\nprint(\"\\nTipos de datos:\\n\", df.dtypes)\nprint(\"\\nValores faltantes por columna:\\n\", df.isna().sum())\nprint(\"\\nEstadística descriptiva:\\n\", df[SENSORES].describe().T.round(2))\n\n# Etiqueta legible para la clase objetivo\ndf[\"estado\"] = np.where(df[\"falla_72h\"] == 1, \"Falla en < 72 h\", \"Operación normal\")\n\n# ---------------------------------------------------------------\n# 2) BALANCE DE CLASES\n#    Si casi todas las filas son \"sanas\", un modelo tonto que diga\n#    siempre \"sano\" tendría 95 % de exactitud... ¡y no serviría!\n# ---------------------------------------------------------------\nfig, ax = plt.subplots(figsize=(5.5, 3.2))\nconteo = df[\"estado\"].value_counts()\nax.barh(conteo.index, conteo.values, color=[AZUL, NARANJA], height=0.55)\nfor i, v in enumerate(conteo.values):\n    ax.text(v, i, f\"  {v:,} ({100 * v / len(df):.1f} %)\", va=\"center\")\nax.set_xlabel(\"Número de lecturas\")\nax.set_title(\"Balance de clases: muy pocas lecturas cercanas a la falla\")\nax.set_xlim(0, conteo.max() * 1.3)\nguardar(\"eda_01_balance_clases.png\")\n\n# ---------------------------------------------------------------\n# 3) VIDA ÚTIL DE LOS MOTORES (una por motor)\n# ---------------------------------------------------------------\nvida = df.groupby(\"id_motor\").agg(vida_h=(\"horas_uso\", \"max\"),\n                                  modo=(\"modo_falla\", \"first\"))\nfig, ax = plt.subplots(figsize=(7, 3.4))\nbins = np.linspace(0, vida[\"vida_h\"].max(), 20)\nfor modo, color in COLOR_MODO.items():\n    ax.hist(vida.loc[vida.modo == modo, \"vida_h\"], bins=bins, alpha=0.75,\n            color=color, label=modo, edgecolor=\"white\", linewidth=1)\nax.set_xlabel(\"Horas de funcionamiento hasta la falla\")\nax.set_ylabel(\"Nº de motores\")\nax.set_title(\"Vida útil de los 120 motores, por modo de falla\")\nax.legend(frameon=False)\nguardar(\"eda_02_vida_util.png\")\n\n# ---------------------------------------------------------------\n# 4) HISTOGRAMAS DE CADA SENSOR\n# ---------------------------------------------------------------\nfig, axes = plt.subplots(3, 4, figsize=(13, 8))\nfor ax, col in zip(axes.flat, SENSORES):\n    ax.hist(df[col], bins=40, color=AZUL, edgecolor=\"white\", linewidth=0.5)\n    ax.set_title(col, fontsize=10)\naxes.flat[-1].axis(\"off\")\nfig.suptitle(\"Distribución de cada variable (todas las lecturas)\", y=1.0)\nguardar(\"eda_03_histogramas.png\")\n\n# ---------------------------------------------------------------\n# 5) CURVAS DE DEGRADACIÓN: ¿qué pasa al acercarse la falla?\n#    Eje X = horas que FALTAN para fallar (RUL), invertido.\n# ---------------------------------------------------------------\nvariables = [\"vibracion_mms\", \"temperatura_C\", \"corriente_A\", \"factor_potencia\"]\ntitulos = [\"Vibración [mm/s]\", \"Temperatura bobinado [°C]\",\n           \"Corriente [A]\", \"Factor de potencia\"]\nejemplos = [vida[vida.modo == m].index[0] for m in COLOR_MODO]  # 1 motor por modo\nfig, axes = plt.subplots(2, 2, figsize=(12, 7))\nfor ax, var, tit in zip(axes.flat, variables, titulos):\n    for idm in ejemplos:\n        d = df[df.id_motor == idm]\n        modo = d.modo_falla.iloc[0]\n        suav = d[var].rolling(8, min_periods=1).mean()   # media móvil 48 h\n        ax.plot(d.rul_horas, d[var], color=COLOR_MODO[modo], alpha=0.18, lw=1)\n        ax.plot(d.rul_horas, suav, color=COLOR_MODO[modo], lw=2,\n                label=f\"Motor {idm} ({modo})\")\n    ax.axvspan(0, 72, color=NARANJA, alpha=0.08)\n    ax.invert_xaxis()\n    ax.set_title(tit)\n    ax.set_xlabel(\"Horas restantes hasta la falla (RUL)\")\naxes.flat[0].legend(frameon=False, fontsize=9)\nfig.suptitle(\"Curvas de degradación: los síntomas crecen al acercarse la falla \"\n             \"(zona sombreada = últimas 72 h)\", y=1.0)\nguardar(\"eda_04_degradacion.png\")\n\n# ---------------------------------------------------------------\n# 6) COMPARACIÓN SANO vs. POR FALLAR (boxplots)\n# ---------------------------------------------------------------\nfig, axes = plt.subplots(2, 4, figsize=(13, 6.5))\ncols_box = [\"vibracion_mms\", \"temperatura_C\", \"corriente_A\", \"factor_potencia\",\n            \"potencia_kW\", \"velocidad_rpm\", \"gradiente_temp_Ch\", \"voltaje_V\"]\nfor ax, col in zip(axes.flat, cols_box):\n    sns.boxplot(data=df, x=\"estado\", y=col, ax=ax, hue=\"estado\",\n                palette={\"Operación normal\": AZUL, \"Falla en < 72 h\": NARANJA},\n                order=[\"Operación normal\", \"Falla en < 72 h\"],\n                fliersize=1, linewidth=1, legend=False)\n    ax.set_xlabel(\"\")\n    ax.set_title(col)\n    ax.tick_params(axis=\"x\", labelsize=8)\nfig.suptitle(\"¿Qué variables separan un motor sano de uno a punto de fallar?\",\n             y=1.0)\nguardar(\"eda_05_boxplots.png\")\n\n# ---------------------------------------------------------------\n# 7) MATRIZ DE CORRELACIÓN\n#    +1 = suben juntas · −1 = una sube y la otra baja · 0 = sin relación\n# ---------------------------------------------------------------\ncorr = df[SENSORES + [\"rul_horas\", \"falla_72h\"]].corr()\nfig, ax = plt.subplots(figsize=(10, 8))\nmascara = np.triu(np.ones_like(corr, dtype=bool), k=1)\nsns.heatmap(corr, mask=mascara, cmap=\"RdBu_r\", vmin=-1, vmax=1, center=0,\n            annot=True, fmt=\".2f\", annot_kws={\"size\": 7.5},\n            linewidths=1, linecolor=\"white\", cbar_kws={\"shrink\": 0.7}, ax=ax)\nax.set_title(\"Matriz de correlación (Pearson)\")\nax.grid(False)\nguardar(\"eda_06_correlacion.png\")\n\n# ---------------------------------------------------------------\n# 8) DISPERSIÓN VIBRACIÓN vs TEMPERATURA coloreada por RUL\n# ---------------------------------------------------------------\nmuestra = df.sample(6000, random_state=1)\nfig, ax = plt.subplots(figsize=(8, 5))\nsc = ax.scatter(muestra.temperatura_C, muestra.vibracion_mms,\n                c=muestra.rul_horas.clip(upper=1000), cmap=\"Blues_r\",\n                s=8, alpha=0.7)\ncb = plt.colorbar(sc, ax=ax)\ncb.set_label(\"Horas hasta la falla (recortado a 1000)\")\nax.axhline(7.1, color=NARANJA, ls=\"--\", lw=1.2)\nax.text(ax.get_xlim()[0] + 2, 7.4, \"Límite ISO 10816 (7,1 mm/s)\", color=NARANJA)\nax.set_xlabel(\"Temperatura del bobinado [°C]\")\nax.set_ylabel(\"Vibración RMS [mm/s]\")\nax.set_title(\"Los puntos oscuros (cerca de fallar) se van a los extremos\")\nguardar(\"eda_07_dispersion.png\")\n\n# ---------------------------------------------------------------\n# 9) CORRELACIÓN DE CADA VARIABLE CON EL OBJETIVO\n# ---------------------------------------------------------------\nc_obj = corr[\"falla_72h\"].drop([\"falla_72h\", \"rul_horas\"]).sort_values()\nfig, ax = plt.subplots(figsize=(7, 4.2))\nax.barh(c_obj.index, c_obj.values,\n        color=[NARANJA if v > 0 else AZUL for v in c_obj.values], height=0.6)\nax.axvline(0, color=GRIS, lw=0.8)\nax.set_xlabel(\"Correlación con 'falla en 72 h'\")\nax.set_title(\"Relación lineal de cada variable con la falla\")\nguardar(\"eda_08_correlacion_objetivo.png\")\n\nprint(\"\\nEDA terminado. Revisa la carpeta 'figuras/'.\")\n", "# -*- coding: utf-8 -*-\n\"\"\"\n=====================================================================\n PASO 3 · ENTRENAMIENTO, AJUSTE Y EVALUACIÓN DEL MODELO\n=====================================================================\nModelo elegido: RANDOM FOREST (Bosque Aleatorio)\n\nEntrenamos DOS modelos con los mismos sensores:\n  A) CLASIFICADOR  -> \"¿Fallará el motor en las próximas 72 h?\"  (Sí / No)\n                      Entrega una PROBABILIDAD de falla (0 – 100 %).\n  B) REGRESOR      -> \"¿Cuántas horas le quedan?\"  (RUL, Remaining Useful Life)\n\n¿Por qué Random Forest?\n  1. Funciona muy bien con datos TABULARES (filas = lecturas, columnas = sensores).\n  2. Captura relaciones NO lineales (la vibración se dispara al final, no crece en línea recta).\n  3. Casi no necesita preparación: no hay que normalizar ni escalar las variables.\n  4. Es robusto al ruido de los sensores (promedia muchos árboles).\n  5. Es INTERPRETABLE: dice qué variables pesan más (importancia de variables).\n  6. Cada árbol es una serie de preguntas \"¿vibración > 6,2?\" -> fácil de explicar en clase.\n\nEntrada : data/dataset_motores.csv\nSalidas : modelos/*.joblib          (modelos entrenados para la GUI en Python)\n          modelos/modelo_web.json   (los mismos árboles para el simulador web)\n          modelos/metricas.json     (resultados)\n          figuras/mod_*.png         (gráficos de evaluación)\n\nEjecutar:   python 03_entrenar_modelo.py\n\"\"\"\n\nimport os\nimport json\nimport numpy as np\nimport pandas as pd\nimport joblib                                   # guardar / cargar modelos\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nfrom sklearn.model_selection import (GroupShuffleSplit, GroupKFold,\n                                     GridSearchCV, cross_val_predict)\nfrom sklearn.ensemble import RandomForestClassifier, RandomForestRegressor\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.dummy import DummyClassifier\nfrom sklearn.pipeline import make_pipeline\nfrom sklearn.preprocessing import StandardScaler\nfrom sklearn.metrics import (accuracy_score, precision_score, recall_score,\n                             f1_score, roc_auc_score, confusion_matrix,\n                             roc_curve, precision_recall_curve,\n                             average_precision_score, mean_absolute_error,\n                             mean_squared_error, r2_score)\n\nAZUL, NARANJA, AQUA, GRIS = \"#257de0\", \"#f47230\", \"#00b894\", \"#666666\"\nplt.rcParams.update({\n    \"figure.dpi\": 110, \"savefig.dpi\": 130, \"font.size\": 10,\n    \"axes.spines.top\": False, \"axes.spines.right\": False,\n    \"axes.edgecolor\": \"#bbbbbb\", \"xtick.color\": GRIS, \"ytick.color\": GRIS,\n    \"axes.grid\": True, \"axes.axisbelow\": True, \"grid.color\": \"#ececec\",\n})\nos.makedirs(\"figuras\", exist_ok=True)\nos.makedirs(\"modelos\", exist_ok=True)\nSEMILLA = 42\n\n\ndef guardar(nombre):\n    plt.tight_layout()\n    plt.savefig(os.path.join(\"figuras\", nombre), bbox_inches=\"tight\",\n                facecolor=\"white\")\n    plt.close()\n    print(\"  ✓\", nombre)\n\n\n# =================================================================\n# 1) ¿DE DÓNDE SALEN LOS DATOS?  -> del CSV creado en el paso 1\n# =================================================================\ndf = pd.read_csv(os.path.join(\"data\", \"dataset_motores.csv\"))\n\n# Variables de ENTRADA (X): solo lo que un sensor real puede medir.\n# OJO: NO usamos 'modo_falla' ni 'rul_horas' como entrada: en la vida\n# real no se conocen de antemano (sería hacer trampa = \"fuga de datos\").\nVARIABLES = [\"voltaje_V\", \"corriente_A\", \"potencia_kW\", \"factor_potencia\",\n             \"temperatura_C\", \"gradiente_temp_Ch\", \"vibracion_mms\",\n             \"velocidad_rpm\", \"temp_ambiente_C\", \"carga_pct\", \"horas_uso\"]\n\n# RUL \"recortado\": un motor nuevo y uno a mitad de vida se ven IGUAL en los\n# sensores (aún no hay síntomas), así que es imposible distinguir si le\n# quedan 1500 h o 2500 h. Práctica estándar: recortar el RUL a un máximo\n# (500 h) y que el modelo diga \"500 h o más\" cuando el motor está sano.\nRUL_MAX = 500\n\nX = df[VARIABLES]                               # matriz de entrada\ny_clf = df[\"falla_72h\"]                         # objetivo clasificación\ny_reg = df[\"rul_horas\"].clip(upper=RUL_MAX)     # objetivo regresión\ngrupos = df[\"id_motor\"]                         # a qué motor pertenece cada fila\n\n# =================================================================\n# 2) DIVISIÓN ENTRENAMIENTO / PRUEBA (por MOTOR, no por fila)\n# -----------------------------------------------------------------\n# Si mezcláramos filas al azar, el modelo vería lecturas del MISMO motor\n# en entrenamiento y en prueba, y \"se aprendería\" ese motor: las métricas\n# saldrían infladas. Por eso separamos MOTORES completos:\n#   75 % de los motores -> ENTRENAMIENTO (el modelo aprende aquí)\n#   25 % de los motores -> PRUEBA (motores que el modelo NUNCA vio)\n# =================================================================\ngss = GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=SEMILLA)\nidx_train, idx_test = next(gss.split(X, y_clf, groups=grupos))\n\nX_train, X_test = X.iloc[idx_train], X.iloc[idx_test]\nyc_train, yc_test = y_clf.iloc[idx_train], y_clf.iloc[idx_test]\nyr_train, yr_test = y_reg.iloc[idx_train], y_reg.iloc[idx_test]\ng_train = grupos.iloc[idx_train]\n\nprint(f\"Entrenamiento: {g_train.nunique()} motores, {len(X_train):,} lecturas\")\nprint(f\"Prueba       : {grupos.iloc[idx_test].nunique()} motores, {len(X_test):,} lecturas\")\n\n# =================================================================\n# 3) MODELOS DE REFERENCIA (\"baselines\")\n#    Siempre hay que compararse con algo simple. Si el modelo complejo\n#    no supera al simple, no vale la pena.\n# =================================================================\n# 3.a) Modelo \"tonto\": siempre responde la clase más frecuente (\"no falla\")\ndummy = DummyClassifier(strategy=\"most_frequent\").fit(X_train, yc_train)\n\n# 3.b) Regresión logística: modelo LINEAL clásico (necesita escalar datos)\nlogreg = make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000))\nlogreg.fit(X_train, yc_train)\n\n# =================================================================\n# 4) AJUSTE DE HIPERPARÁMETROS (cómo \"afinamos\" el Random Forest)\n# -----------------------------------------------------------------\n# Hiperparámetros = perillas que elegimos NOSOTROS antes de entrenar:\n#   n_estimators     : cuántos árboles tiene el bosque\n#   max_depth        : cuántas preguntas seguidas puede hacer cada árbol\n#   min_samples_leaf : mínimo de lecturas en cada \"hoja\" (evita memorizar)\n#\n# GridSearchCV prueba TODAS las combinaciones con VALIDACIÓN CRUZADA:\n# divide los motores de entrenamiento en 5 grupos (GroupKFold), entrena\n# con 4 y valida con 1, rotando. Elige la combinación con mejor F1.\n# =================================================================\nrejilla = {\n    \"max_depth\": [4, 8, 12],\n    \"min_samples_leaf\": [5, 20],\n}\nrf_base = RandomForestClassifier(n_estimators=40, random_state=SEMILLA,\n                                 n_jobs=-1)\nbusqueda = GridSearchCV(rf_base, rejilla, scoring=\"f1\",\n                        cv=GroupKFold(n_splits=5), n_jobs=-1)\nbusqueda.fit(X_train, yc_train, groups=g_train)\n\nprint(\"\\nResultados de la búsqueda de hiperparámetros (F1 medio en validación):\")\nres = pd.DataFrame(busqueda.cv_results_)[[\"params\", \"mean_test_score\", \"std_test_score\"]]\nprint(res.sort_values(\"mean_test_score\", ascending=False).to_string(index=False))\nprint(\"Mejores hiperparámetros:\", busqueda.best_params_)\n\n# =================================================================\n# 5) ENTRENAMIENTO FINAL DEL CLASIFICADOR\n#    Con los mejores hiperparámetros, entrenamos con TODO el set de\n#    entrenamiento. Aquí es donde el modelo \"aprende\".\n# =================================================================\nrf_clf = RandomForestClassifier(n_estimators=50, random_state=SEMILLA,\n                                n_jobs=-1, **busqueda.best_params_)\n\n# -----------------------------------------------------------------\n# 5.1) ELEGIR EL UMBRAL DE ALARMA (también es un ajuste)\n# El bosque entrega una probabilidad. ¿Desde qué % damos la alarma?\n# Como las fallas son raras (4 %), el 50 % por defecto suele ser muy\n# exigente. Usamos predicciones de VALIDACIÓN CRUZADA (solo con datos de\n# entrenamiento, nunca con la prueba) y elegimos el umbral con mejor F1.\n# -----------------------------------------------------------------\nprob_cv = cross_val_predict(rf_clf, X_train, yc_train, groups=g_train,\n                            cv=GroupKFold(n_splits=5), method=\"predict_proba\")[:, 1]\numbrales = np.arange(0.10, 0.91, 0.05)\nf1_umbral = [f1_score(yc_train, (prob_cv >= u).astype(int)) for u in umbrales]\nUMBRAL = float(round(umbrales[int(np.argmax(f1_umbral))], 2))\nprint(f\"Umbral de alarma elegido por validación cruzada: {UMBRAL:.2f}\")\n\nfig, ax = plt.subplots(figsize=(7, 3.4))\nax.plot(umbrales, f1_umbral, color=AZUL, lw=2, marker=\"o\", ms=4)\nax.axvline(UMBRAL, color=NARANJA, ls=\"--\", lw=1.2)\nax.text(UMBRAL + 0.01, min(f1_umbral), f\" umbral elegido = {UMBRAL:.2f}\", color=NARANJA)\nax.set_xlabel(\"Umbral de probabilidad para dar la alarma\")\nax.set_ylabel(\"F1 en validación cruzada\")\nax.set_title(\"Ajuste del umbral de alarma\")\nguardar(\"mod_00_ajuste_umbral.png\")\n\nrf_clf.fit(X_train, yc_train)                   # <-- APRENDIZAJE (entrenamiento final)\n\n# =================================================================\n# 6) ENTRENAMIENTO DEL REGRESOR (horas restantes, RUL)\n# =================================================================\nrf_reg = RandomForestRegressor(n_estimators=60, max_depth=9,\n                               min_samples_leaf=20,\n                               random_state=SEMILLA, n_jobs=-1)\nrf_reg.fit(X_train, yr_train)                   # <-- APRENDIZAJE\n\n# =================================================================\n# 7) PRUEBAS: predecimos sobre los motores de PRUEBA (nunca vistos)\n# =================================================================\ndef metricas_clf(nombre, y_true, prob, umbral):\n    \"\"\"Calcula las métricas de clasificación a partir de probabilidades.\"\"\"\n    pred = (prob >= umbral).astype(int)\n    return {\n        \"modelo\": nombre,\n        \"exactitud\": accuracy_score(y_true, pred),\n        \"precision\": precision_score(y_true, pred, zero_division=0),\n        \"sensibilidad\": recall_score(y_true, pred),\n        \"f1\": f1_score(y_true, pred),\n        \"auc_roc\": roc_auc_score(y_true, prob) if prob.std() > 0 else 0.5,\n    }\n\nprob_dummy = dummy.predict_proba(X_test)[:, 1]\nprob_log = logreg.predict_proba(X_test)[:, 1]\nprob_rf = rf_clf.predict_proba(X_test)[:, 1]\n\ntabla = pd.DataFrame([metricas_clf(\"Siempre 'no falla'\", yc_test, prob_dummy, 0.5),\n                      metricas_clf(\"Regresión logística\", yc_test, prob_log, 0.5),\n                      metricas_clf(\"Random Forest\", yc_test, prob_rf, UMBRAL)])\nprint(\"\\n=== MÉTRICAS DE CLASIFICACIÓN (motores de prueba) ===\")\nprint(tabla.round(3).to_string(index=False))\n\nrul_pred = rf_reg.predict(X_test)\nmae = mean_absolute_error(yr_test, rul_pred)\nrmse = mean_squared_error(yr_test, rul_pred) ** 0.5\nr2 = r2_score(yr_test, rul_pred)\n# MAE solo en la zona crítica (cuando realmente quedan < 200 h)\nzona = yr_test < 200\nmae_crit = mean_absolute_error(yr_test[zona], rul_pred[zona])\nprint(\"\\n=== MÉTRICAS DE REGRESIÓN RUL ===\")\nprint(f\"MAE  = {mae:.1f} h   RMSE = {rmse:.1f} h   R² = {r2:.3f}\")\nprint(f\"MAE en zona crítica (RUL real < 200 h) = {mae_crit:.1f} h\")\n\n# =================================================================\n# 8) GRÁFICOS DE EVALUACIÓN\n# =================================================================\n# 8.1) Matriz de confusión\ncm = confusion_matrix(yc_test, (prob_rf >= UMBRAL).astype(int))\nfig, ax = plt.subplots(figsize=(5, 4.2))\nax.imshow(cm, cmap=\"Blues\")\netiquetas = [[\"Verdadero negativo\\n(sano y dijo sano)\", \"Falso positivo\\n(falsa alarma)\"],\n             [\"Falso negativo\\n(¡falla no detectada!)\", \"Verdadero positivo\\n(falla detectada)\"]]\nfor i in range(2):\n    for j in range(2):\n        ax.text(j, i, f\"{cm[i, j]:,}\\n{etiquetas[i][j]}\", ha=\"center\", va=\"center\",\n                fontsize=8.5, color=\"white\" if cm[i, j] > cm.max() / 2 else \"#222\")\nax.set_xticks([0, 1], [\"Predice: normal\", \"Predice: falla\"])\nax.set_yticks([0, 1], [\"Real: normal\", \"Real: falla\"])\nax.grid(False)\nax.set_title(\"Matriz de confusión – Random Forest\")\nguardar(\"mod_01_matriz_confusion.png\")\n\n# 8.2) Curvas ROC y Precisión–Sensibilidad\nfig, axes = plt.subplots(1, 2, figsize=(11, 4.3))\nfor prob, nombre, color in [(prob_log, \"Regresión logística\", NARANJA),\n                            (prob_rf, \"Random Forest\", AZUL)]:\n    fpr, tpr, _ = roc_curve(yc_test, prob)\n    axes[0].plot(fpr, tpr, color=color, lw=2,\n                 label=f\"{nombre} (AUC = {roc_auc_score(yc_test, prob):.3f})\")\n    pr, rc, _ = precision_recall_curve(yc_test, prob)\n    axes[1].plot(rc, pr, color=color, lw=2,\n                 label=f\"{nombre} (AP = {average_precision_score(yc_test, prob):.3f})\")\naxes[0].plot([0, 1], [0, 1], ls=\"--\", color=GRIS, lw=1, label=\"Azar (AUC = 0,5)\")\naxes[0].set_xlabel(\"Tasa de falsas alarmas (FPR)\")\naxes[0].set_ylabel(\"Sensibilidad (TPR)\")\naxes[0].set_title(\"Curva ROC\")\naxes[0].legend(frameon=False, loc=\"lower right\")\naxes[1].axhline(yc_test.mean(), ls=\"--\", color=GRIS, lw=1, label=\"Azar\")\naxes[1].set_xlabel(\"Sensibilidad (recall)\")\naxes[1].set_ylabel(\"Precisión\")\naxes[1].set_title(\"Curva Precisión–Sensibilidad\")\naxes[1].legend(frameon=False, loc=\"lower left\")\nguardar(\"mod_02_roc_pr.png\")\n\n# 8.3) Importancia de variables (¿en qué se fija el modelo?)\nimp = pd.DataFrame({\"variable\": VARIABLES,\n                    \"clasificador\": rf_clf.feature_importances_,\n                    \"regresor\": rf_reg.feature_importances_}).sort_values(\"clasificador\")\nfig, axes = plt.subplots(1, 2, figsize=(11, 4.3), sharey=True)\naxes[0].barh(imp.variable, imp.clasificador, color=AZUL, height=0.6)\naxes[0].set_title(\"Clasificador (falla en 72 h)\")\naxes[1].barh(imp.variable, imp.regresor, color=AQUA, height=0.6)\naxes[1].set_title(\"Regresor (horas restantes)\")\nfor ax in axes:\n    ax.set_xlabel(\"Importancia (reducción de impureza)\")\nfig.suptitle(\"Importancia de las variables según el Random Forest\", y=1.02)\nguardar(\"mod_03_importancia.png\")\n\n# 8.4) RUL real vs predicho\nfig, axes = plt.subplots(1, 2, figsize=(11, 4.3))\naxes[0].scatter(yr_test, rul_pred, s=5, alpha=0.25, color=AZUL)\naxes[0].plot([0, RUL_MAX], [0, RUL_MAX], color=NARANJA, lw=1.5, label=\"Predicción perfecta\")\naxes[0].set_xlabel(\"RUL real [h]\")\naxes[0].set_ylabel(\"RUL predicho [h]\")\naxes[0].set_title(\"Real vs. predicho (cada punto = una lectura)\")\naxes[0].legend(frameon=False)\nerr = rul_pred - yr_test\naxes[1].hist(err, bins=50, color=AZUL, edgecolor=\"white\", linewidth=0.5)\naxes[1].axvline(0, color=NARANJA, lw=1.5)\naxes[1].set_xlabel(\"Error = predicho − real [h]\")\naxes[1].set_ylabel(\"Nº de lecturas\")\naxes[1].set_title(f\"Distribución del error (MAE = {mae:.0f} h)\")\nguardar(\"mod_04_rul_real_vs_pred.png\")\n\n# 8.5) Seguimiento de UN motor de prueba en el tiempo\ntest_df = df.iloc[idx_test].copy()\ntest_df[\"prob_falla\"] = prob_rf\ntest_df[\"rul_pred\"] = rul_pred\nmotor_ej = test_df.groupby(\"id_motor\").size().sort_values().index[len(test_df.id_motor.unique()) // 2]\nm = test_df[test_df.id_motor == motor_ej]\nfig, axes = plt.subplots(2, 1, figsize=(10, 6), sharex=True)\naxes[0].plot(m.horas_uso, m.prob_falla * 100, color=AZUL, lw=1.8)\naxes[0].axhline(UMBRAL * 100, color=NARANJA, ls=\"--\", lw=1.2,\n                label=f\"Umbral de alarma ({UMBRAL * 100:.0f} %)\")\naxes[0].set_ylabel(\"P(falla en 72 h) [%]\")\naxes[0].set_title(f\"Motor de prueba #{motor_ej}: el modelo nunca lo vio durante el entrenamiento\")\naxes[0].legend(frameon=False, loc=\"upper left\")\naxes[1].plot(m.horas_uso, m.rul_horas.clip(upper=RUL_MAX), color=GRIS, lw=2, label=\"RUL real (recortado a 500)\")\naxes[1].plot(m.horas_uso, m.rul_pred, color=AQUA, lw=1.8, label=\"RUL predicho\")\naxes[1].set_ylabel(\"Horas restantes\")\naxes[1].set_xlabel(\"Horas de uso del motor\")\naxes[1].legend(frameon=False, loc=\"lower left\")\nfor ax in axes:\n    ax.axvline(m.horas_uso.max(), color=NARANJA, lw=1)\nguardar(\"mod_05_seguimiento_motor.png\")\n\n# 8.6) Comparación de modelos\nfig, ax = plt.subplots(figsize=(9, 3.8))\nmets = [\"exactitud\", \"precision\", \"sensibilidad\", \"f1\", \"auc_roc\"]\nancho = 0.26\nfor k, (color, fila) in enumerate(zip([GRIS, NARANJA, AZUL], tabla.itertuples())):\n    vals = [getattr(fila, mm) for mm in mets]\n    ax.bar(np.arange(len(mets)) + (k - 1) * ancho, vals, ancho * 0.92,\n           color=color, label=fila.modelo)\nax.set_xticks(range(len(mets)), [\"Exactitud\", \"Precisión\", \"Sensibilidad\", \"F1\", \"AUC-ROC\"])\nax.set_ylim(0, 1.05)\nax.legend(frameon=False, ncol=3, loc=\"upper center\", bbox_to_anchor=(0.5, 1.18))\nax.set_title(\"La exactitud engaña: el modelo 'tonto' acierta 95 % pero no detecta ninguna falla\", pad=30)\nguardar(\"mod_06_comparacion_modelos.png\")\n\n# =================================================================\n# 9) GUARDAR MODELOS Y RESULTADOS\n# =================================================================\njoblib.dump({\"clasificador\": rf_clf, \"regresor\": rf_reg,\n             \"variables\": VARIABLES, \"umbral\": UMBRAL, \"rul_max\": RUL_MAX},\n            os.path.join(\"modelos\", \"modelo_motor.joblib\"))\n\n\ndef exportar_bosque(bosque, es_clasificador):\n    \"\"\"Convierte cada árbol del bosque a listas simples (para JavaScript).\n    Cada nodo tiene: variable a preguntar, umbral, hijo izq., hijo der., valor.\n    Nota técnica: scikit-learn compara los datos en precisión float32, por eso\n    guardamos los umbrales completos y en JavaScript usamos Math.fround(x).\"\"\"\n    arboles = []\n    for est in bosque.estimators_:\n        t = est.tree_\n        if es_clasificador:   # proporción de la clase 1 en la hoja\n            val = (t.value[:, 0, 1] / t.value[:, 0, :].sum(axis=1)).round(4)\n        else:                 # promedio de RUL en la hoja\n            val = t.value[:, 0, 0].round(1)\n        arboles.append({\"f\": t.feature.tolist(),\n                        \"t\": t.threshold.tolist(),\n                        \"l\": t.children_left.tolist(),\n                        \"r\": t.children_right.tolist(),\n                        \"v\": val.tolist()})\n    return arboles\n\nwith open(os.path.join(\"modelos\", \"modelo_web.json\"), \"w\") as f:\n    json.dump({\"variables\": VARIABLES, \"umbral\": UMBRAL, \"rul_max\": RUL_MAX,\n               \"clf\": exportar_bosque(rf_clf, True),\n               \"reg\": exportar_bosque(rf_reg, False)}, f, separators=(\",\", \":\"))\n\nresumen = {\n    \"mejores_hiperparametros\": busqueda.best_params_,\n    \"umbral\": UMBRAL,\n    \"busqueda\": [{\"params\": r[\"params\"], \"f1\": round(r[\"mean_test_score\"], 4)}\n                 for _, r in res.iterrows()],\n    \"clasificacion\": tabla.round(4).to_dict(orient=\"records\"),\n    \"matriz_confusion\": cm.tolist(),\n    \"regresion\": {\"mae\": round(mae, 1), \"rmse\": round(rmse, 1), \"r2\": round(r2, 3),\n                  \"mae_zona_critica\": round(mae_crit, 1)},\n    \"importancia\": imp.sort_values(\"clasificador\", ascending=False).round(4).to_dict(orient=\"records\"),\n    \"n_train_motores\": int(g_train.nunique()), \"n_test_motores\": int(grupos.iloc[idx_test].nunique()),\n    \"n_train\": len(X_train), \"n_test\": len(X_test),\n}\nwith open(os.path.join(\"modelos\", \"metricas.json\"), \"w\", encoding=\"utf-8\") as f:\n    json.dump(resumen, f, ensure_ascii=False, indent=2)\n\nprint(\"\\nModelos guardados en 'modelos/'. ¡Listo!\")\n", "# -*- coding: utf-8 -*-\n\"\"\"\n=====================================================================\n PASO 4 · INTERFAZ GRÁFICA QUE USA EL MODELO ENTRENADO\n=====================================================================\nVentana de escritorio (Tkinter, viene incluido con Python) donde:\n  1. Se ingresan las lecturas actuales de los sensores (deslizadores).\n  2. Se cargan lecturas REALES del dataset para probar (botones).\n  3. El modelo entrenado responde:\n       · Probabilidad de falla en las próximas 72 h (medidor)\n       · Horas de vida útil restantes (RUL) y fecha/hora estimada de falla\n       · Estado y recomendación de mantenimiento\n\nRequisito previo: haber ejecutado 01, 02 y 03 (crea modelos/modelo_motor.joblib)\n\nEjecutar:   python 04_interfaz_gui.py\n\"\"\"\n\nimport os\nimport math\nimport datetime as dt\nimport tkinter as tk\nfrom tkinter import ttk\n\nimport joblib\nimport numpy as np\nimport pandas as pd\n\n# ---------------------------------------------------------------\n# 1) CARGAR EL MODELO ENTRENADO (no se vuelve a entrenar: solo se usa)\n# ---------------------------------------------------------------\nRUTA_MODELO = os.path.join(\"modelos\", \"modelo_motor.joblib\")\nRUTA_DATOS = os.path.join(\"data\", \"dataset_motores.csv\")\n\nif not os.path.exists(RUTA_MODELO):\n    raise SystemExit(\"No se encontró el modelo. Ejecuta primero 03_entrenar_modelo.py\")\n\npaquete = joblib.load(RUTA_MODELO)\nCLF = paquete[\"clasificador\"]          # Random Forest clasificador\nREG = paquete[\"regresor\"]              # Random Forest regresor\nVARIABLES = paquete[\"variables\"]       # orden exacto de las columnas\nUMBRAL = paquete[\"umbral\"]             # umbral de alarma elegido al entrenar\nRUL_MAX = paquete[\"rul_max\"]           # máximo de RUL que predice (500 h)\n\nDATOS = pd.read_csv(RUTA_DATOS)        # solo para cargar ejemplos reales\n\n# Rango de cada deslizador: (mínimo, máximo, valor inicial, paso, etiqueta)\nRANGOS = {\n    \"voltaje_V\":         (360, 400, 380, 0.5, \"Voltaje [V]\"),\n    \"corriente_A\":       (8, 50, 23, 0.1, \"Corriente [A]\"),\n    \"potencia_kW\":       (4, 24, 12.5, 0.1, \"Potencia [kW]\"),\n    \"factor_potencia\":   (0.70, 0.90, 0.85, 0.005, \"Factor de potencia\"),\n    \"temperatura_C\":     (15, 140, 50, 0.5, \"Temperatura bobinado [°C]\"),\n    \"gradiente_temp_Ch\": (-1.5, 1.5, 0.0, 0.01, \"Gradiente temperatura [°C/h]\"),\n    \"vibracion_mms\":     (1.0, 15.0, 2.1, 0.05, \"Vibración RMS [mm/s]\"),\n    \"velocidad_rpm\":     (1435, 1495, 1476, 1, \"Velocidad [rpm]\"),\n    \"temp_ambiente_C\":   (5, 32, 18, 0.5, \"Temperatura ambiente [°C]\"),\n    \"carga_pct\":         (30, 125, 75, 0.5, \"Carga [%]\"),\n    \"horas_uso\":         (0, 4000, 800, 6, \"Horas de uso [h]\"),\n}\n\n\ndef predecir(lectura: dict):\n    \"\"\"Recibe un diccionario {variable: valor} y devuelve\n    (probabilidad de falla en 72 h, RUL estimado en horas).\"\"\"\n    # El modelo espera una TABLA con las columnas en el mismo orden\n    x = pd.DataFrame([[lectura[v] for v in VARIABLES]], columns=VARIABLES)\n    prob = float(CLF.predict_proba(x)[0, 1])   # columna 1 = clase \"falla\"\n    rul = float(REG.predict(x)[0])\n    return prob, rul\n\n\n# ---------------------------------------------------------------\n# 2) VENTANA PRINCIPAL\n# ---------------------------------------------------------------\nclass App(tk.Tk):\n    COLOR_OK, COLOR_ALERTA, COLOR_PELIGRO = \"#00a37a\", \"#e8a200\", \"#d9480f\"\n\n    def __init__(self):\n        super().__init__()\n        self.title(\"Mantenimiento predictivo · Motor eléctrico 15 kW (Random Forest)\")\n        self.geometry(\"1020x640\")\n        self.configure(bg=\"#f6f7f9\")\n        estilo = ttk.Style(self)\n        estilo.theme_use(\"clam\")\n        estilo.configure(\"TFrame\", background=\"#f6f7f9\")\n        estilo.configure(\"Card.TFrame\", background=\"white\")\n        estilo.configure(\"TLabel\", background=\"#f6f7f9\", font=(\"Segoe UI\", 10))\n        estilo.configure(\"Card.TLabel\", background=\"white\", font=(\"Segoe UI\", 10))\n        estilo.configure(\"Titulo.TLabel\", background=\"#f6f7f9\", font=(\"Segoe UI\", 15, \"bold\"))\n\n        ttk.Label(self, text=\"¿Cuándo fallará el motor?\", style=\"Titulo.TLabel\")\\\n            .pack(anchor=\"w\", padx=18, pady=(14, 2))\n        ttk.Label(self, text=\"Mueve los sensores o carga una lectura real del dataset. \"\n                             \"El modelo entrenado responde al instante.\")\\\n            .pack(anchor=\"w\", padx=18)\n\n        cuerpo = ttk.Frame(self)\n        cuerpo.pack(fill=\"both\", expand=True, padx=14, pady=10)\n\n        # ---------- Columna izquierda: sensores ----------\n        izq = ttk.Frame(cuerpo, style=\"Card.TFrame\", padding=12)\n        izq.pack(side=\"left\", fill=\"both\", expand=True, padx=(0, 8))\n        ttk.Label(izq, text=\"Lecturas de sensores\", style=\"Card.TLabel\",\n                  font=(\"Segoe UI\", 11, \"bold\")).grid(row=0, column=0, columnspan=3, sticky=\"w\")\n\n        self.vars = {}\n        self.lbl_val = {}\n        for i, (nombre, (mn, mx, ini, paso, etiqueta)) in enumerate(RANGOS.items(), start=1):\n            ttk.Label(izq, text=etiqueta, style=\"Card.TLabel\", width=26)\\\n                .grid(row=i, column=0, sticky=\"w\", pady=3)\n            var = tk.DoubleVar(value=ini)\n            esc = ttk.Scale(izq, from_=mn, to=mx, variable=var, length=270,\n                            command=lambda _v, n=nombre: self.actualizar())\n            esc.grid(row=i, column=1, padx=6)\n            lbl = ttk.Label(izq, text=\"\", style=\"Card.TLabel\", width=8)\n            lbl.grid(row=i, column=2, sticky=\"e\")\n            self.vars[nombre] = var\n            self.lbl_val[nombre] = lbl\n\n        botones = ttk.Frame(izq, style=\"Card.TFrame\")\n        botones.grid(row=len(RANGOS) + 1, column=0, columnspan=3, pady=(12, 0), sticky=\"w\")\n        ttk.Label(botones, text=\"Cargar lectura real:\", style=\"Card.TLabel\").pack(side=\"left\")\n        ttk.Button(botones, text=\"Motor sano\",\n                   command=lambda: self.cargar_real(1000, 5000)).pack(side=\"left\", padx=4)\n        ttk.Button(botones, text=\"Desgastado\",\n                   command=lambda: self.cargar_real(150, 400)).pack(side=\"left\", padx=4)\n        ttk.Button(botones, text=\"Falla inminente\",\n                   command=lambda: self.cargar_real(0, 60)).pack(side=\"left\", padx=4)\n        self.lbl_real = ttk.Label(izq, text=\"\", style=\"Card.TLabel\", foreground=\"#666\")\n        self.lbl_real.grid(row=len(RANGOS) + 2, column=0, columnspan=3, sticky=\"w\", pady=(6, 0))\n\n        # ---------- Columna derecha: resultado ----------\n        der = ttk.Frame(cuerpo, style=\"Card.TFrame\", padding=12)\n        der.pack(side=\"left\", fill=\"both\", expand=True)\n        ttk.Label(der, text=\"Predicción del modelo\", style=\"Card.TLabel\",\n                  font=(\"Segoe UI\", 11, \"bold\")).pack(anchor=\"w\")\n        self.canvas = tk.Canvas(der, width=380, height=220, bg=\"white\", highlightthickness=0)\n        self.canvas.pack(pady=4)\n        self.lbl_estado = tk.Label(der, text=\"\", font=(\"Segoe UI\", 16, \"bold\"), bg=\"white\")\n        self.lbl_estado.pack(pady=(0, 6))\n        self.lbl_rul = tk.Label(der, text=\"\", font=(\"Segoe UI\", 12), bg=\"white\")\n        self.lbl_rul.pack()\n        self.lbl_fecha = tk.Label(der, text=\"\", font=(\"Segoe UI\", 11), bg=\"white\", fg=\"#444\")\n        self.lbl_fecha.pack(pady=(2, 8))\n        self.lbl_reco = tk.Label(der, text=\"\", font=(\"Segoe UI\", 10), bg=\"white\",\n                                 wraplength=380, justify=\"left\", fg=\"#333\")\n        self.lbl_reco.pack(fill=\"x\")\n\n        self.actualizar()\n\n    # -----------------------------------------------------------\n    def cargar_real(self, rul_min, rul_max):\n        \"\"\"Toma una fila al azar del dataset con RUL en el rango pedido.\"\"\"\n        filtro = DATOS[(DATOS.rul_horas >= rul_min) & (DATOS.rul_horas <= rul_max)]\n        fila = filtro.sample(1).iloc[0]\n        for v in VARIABLES:\n            self.vars[v].set(float(fila[v]))\n        self.lbl_real.config(text=f\"Lectura real del motor #{int(fila.id_motor)} \"\n                                  f\"(modo: {fila.modo_falla}). Falla real en \"\n                                  f\"{int(fila.rul_horas)} h → ¡compárala con la predicción!\")\n        self.actualizar(limpiar_real=False)\n\n    # -----------------------------------------------------------\n    def actualizar(self, limpiar_real=True):\n        \"\"\"Lee los deslizadores, consulta al modelo y redibuja el resultado.\"\"\"\n        if limpiar_real:                 # el usuario movió un deslizador a mano\n            self.lbl_real.config(text=\"\")\n        lectura = {}\n        for v, var in self.vars.items():\n            paso = RANGOS[v][3]\n            valor = round(var.get() / paso) * paso       # redondeo al paso\n            lectura[v] = valor\n            self.lbl_val[v].config(text=f\"{valor:.3g}\" if abs(valor) < 10 else f\"{valor:.1f}\")\n\n        prob, rul = predecir(lectura)                    # <-- USO DEL MODELO\n\n        # Estado según probabilidad y RUL\n        if prob >= UMBRAL:\n            estado, color = \"⚠ FALLA PROBABLE EN < 72 h\", self.COLOR_PELIGRO\n            reco = (\"Detener el motor en la próxima ventana posible y programar \"\n                    \"mantenimiento correctivo. Revisar rodamientos, aislamiento y carga.\")\n        elif rul < 250:\n            estado, color = \"ATENCIÓN: desgaste avanzado\", self.COLOR_ALERTA\n            reco = (\"Planificar mantenimiento preventivo en los próximos días. \"\n                    \"Aumentar la frecuencia de monitoreo.\")\n        else:\n            estado, color = \"✔ Operación normal\", self.COLOR_OK\n            reco = \"Sin acción requerida. Continuar con el monitoreo habitual.\"\n\n        self.dibujar_medidor(prob, color)\n        self.lbl_estado.config(text=estado, fg=color)\n        if rul >= RUL_MAX * 0.95:\n            self.lbl_rul.config(text=f\"Vida útil restante estimada: ≥ {RUL_MAX} h\")\n            self.lbl_fecha.config(text=\"Sin síntomas de desgaste todavía\")\n        else:\n            falla = dt.datetime.now() + dt.timedelta(hours=rul)\n            self.lbl_rul.config(text=f\"Vida útil restante estimada: {rul:.0f} h \"\n                                     f\"(≈ {rul / 24:.1f} días)\")\n            self.lbl_fecha.config(text=f\"Próxima falla estimada: {falla:%d-%m-%Y %H:%M}\")\n        self.lbl_reco.config(text=\"Recomendación: \" + reco)\n\n    # -----------------------------------------------------------\n    def dibujar_medidor(self, prob, color):\n        \"\"\"Dibuja un velocímetro semicircular con la probabilidad de falla.\"\"\"\n        c = self.canvas\n        c.delete(\"all\")\n        cx, cy, r = 190, 180, 140\n        # Fondo gris\n        c.create_arc(cx - r, cy - r, cx + r, cy + r, start=0, extent=180,\n                     style=\"arc\", width=26, outline=\"#e9ecef\")\n        # Arco coloreado proporcional a la probabilidad\n        c.create_arc(cx - r, cy - r, cx + r, cy + r, start=180, extent=-180 * prob,\n                     style=\"arc\", width=26, outline=color)\n        # Marca del umbral\n        ang = math.pi * (1 - UMBRAL)\n        x1, y1 = cx + (r - 22) * math.cos(ang), cy - (r - 22) * math.sin(ang)\n        x2, y2 = cx + (r + 22) * math.cos(ang), cy - (r + 22) * math.sin(ang)\n        c.create_line(x1, y1, x2, y2, fill=\"#333\", width=2)\n        c.create_text(x2, y2 - 10, text=f\"umbral {UMBRAL * 100:.0f} %\",\n                      font=(\"Segoe UI\", 8), fill=\"#333\")\n        c.create_text(cx, cy - 30, text=f\"{prob * 100:.0f} %\",\n                      font=(\"Segoe UI\", 30, \"bold\"), fill=color)\n        c.create_text(cx, cy, text=\"Probabilidad de falla en 72 h\",\n                      font=(\"Segoe UI\", 10), fill=\"#555\")\n\n\nif __name__ == \"__main__\":\n    App().mainloop()\n"]</script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(v,d)=>v.toLocaleString('es-CL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const VARS=[
+ ['voltaje_V','Voltaje',360,400,.5,'V',1],['corriente_A','Corriente',8,50,.1,'A',1],['potencia_kW','Potencia',4,24,.1,'kW',1],
+ ['factor_potencia','Factor de potencia',.7,.9,.005,'',3],['temperatura_C','Temperatura bobinado',15,140,.5,'°C',1],
+ ['gradiente_temp_Ch','Gradiente temperatura',-1.5,1.5,.01,'°C/h',2],['vibracion_mms','Vibración RMS',1,15,.05,'mm/s',2],
+ ['velocidad_rpm','Velocidad',1435,1495,1,'rpm',0],['temp_ambiente_C','Temperatura ambiente',5,32,.5,'°C',1],
+ ['carga_pct','Carga',30,125,.5,'%',1],['horas_uso','Horas de uso',0,4000,6,'h',0]];
+let M=null,PB=null,UM=.4;
+
+/* ---- inferencia: recorre cada árbol exportado desde scikit-learn ---- */
+function predict(x){
+ const xf=x.map(Math.fround);
+ const run=T=>T.map(t=>{let n=0;while(t.l[n]!==-1){n=xf[t.f[n]]<=t.t[n]?t.l[n]:t.r[n]}return t.v[n]});
+ const vc=run(M.clf),vr=run(M.reg);
+ return {p:vc.reduce((a,b)=>a+b,0)/vc.length,rul:vr.reduce((a,b)=>a+b,0)/vr.length,votes:vc};
+}
+function status(p,rul){
+ if(p>=UM)return['Falla probable en menos de 72 h','var(--red)','Detener el motor en la próxima ventana posible y programar mantenimiento correctivo: revisar rodamientos, aislamiento y carga.'];
+ if(rul<250)return['Atención: desgaste avanzado','var(--amber)','Planificar mantenimiento preventivo en los próximos días y aumentar la frecuencia de monitoreo.'];
+ return['Operación normal','var(--ok)','Sin acción requerida. Continuar con el monitoreo habitual.'];
+}
+function gauge(svg,p,col){
+ const cx=200,cy=190,r=150,a=Math.PI*(1-p),u=Math.PI*(1-UM);
+ const pt=(ang,rr)=>[cx+rr*Math.cos(ang),cy-rr*Math.sin(ang)];
+ const [x,y]=pt(a,r),[u1,v1]=pt(u,r-26),[u2,v2]=pt(u,r+20),[tx,ty]=pt(u,r+34);
+ svg.innerHTML=`<path d="M50 190A150 150 0 0 1 350 190" fill="none" stroke="var(--panel)" stroke-width="28" stroke-linecap="round"/>
+ ${p>.003?`<path d="M50 190A150 150 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}" fill="none" stroke="${col}" stroke-width="28" stroke-linecap="round"/>`:''}
+ <line x1="${u1}" y1="${v1}" x2="${u2}" y2="${v2}" stroke="currentColor" stroke-width="2"/>
+ <text x="${tx}" y="${ty}" text-anchor="middle" font-size="12" fill="currentColor" font-family="Inter, sans-serif">umbral ${Math.round(UM*100)} %</text>
+ <text x="200" y="160" text-anchor="middle" font-size="54" font-weight="700" font-family="Inter Tight, Inter, sans-serif" fill="${col}">${Math.round(p*100)} %</text>
+ <text x="200" y="188" text-anchor="middle" font-size="14" fill="currentColor" font-family="Inter, sans-serif" opacity=".7">probabilidad de falla en 72 h</text>`;
+ svg.style.color='var(--ink)';
+}
+const rulTxt=r=>r>=M.rul_max*.95?`Vida restante: ≥ ${M.rul_max} h`:`Vida restante: ${Math.round(r)} h (≈ ${fmt(r/24,1)} días)`;
+
+/* ---- hero: un motor de prueba reproduciéndose ---- */
+const HS=[[6,'Vibración',1,15,'mm/s',2],[4,'Temperatura',15,140,'°C',0],[3,'Factor pot.',.7,.9,'',3],[7,'Velocidad',1435,1495,'rpm',0]];
+function hero(m,i){
+ const x=m.X[i],r=predict(x),s=status(r.p,r.rul);
+ $('#hMotor').textContent=`Motor de prueba #${m.id} · modo ${m.modo}`;
+ $('#hHora').textContent=`hora ${fmt(x[10],0)} de uso`;
+ gauge($('#hGauge'),r.p,s[1]);
+ $('#hRul').textContent=rulTxt(r.rul);
+ $('#hStrips').innerHTML=HS.map(([k,l,a,b,u,d])=>`<div class="strip"><span>${l}</span><span class="bar"><i style="width:${Math.max(2,Math.min(100,(x[k]-a)/(b-a)*100))}%"></i></span><em>${fmt(x[k],d)} ${u}</em></div>`).join('');
+}
+
+/* ---- simulador ---- */
+function buildSliders(){
+ $('#sliders').innerHTML=VARS.map(([k,l,a,b,st,u],i)=>`<div class="sl"><label for="v${i}">${l}${u?` [${u}]`:''}</label><input type="range" id="v${i}" min="${a}" max="${b}" step="${st}"><output id="o${i}"></output></div>`).join('');
+ VARS.forEach((_,i)=>$('#v'+i).addEventListener('input',()=>{$('#sReal').textContent='Lectura modificada a mano.';sim()}));
+}
+function setX(x){VARS.forEach((v,i)=>{$('#v'+i).value=x[i]})}
+function sim(){
+ const x=VARS.map((v,i)=>+$('#v'+i).value);
+ VARS.forEach((v,i)=>{$('#o'+i).textContent=fmt(x[i],v[6])});
+ const r=predict(x),s=status(r.p,r.rul);
+ gauge($('#sGauge'),r.p,s[1]);
+ $('#sState').textContent=s[0];$('#sState').style.color=s[1];
+ $('#sRul').textContent=rulTxt(r.rul);
+ if(r.rul<M.rul_max*.95){const d=new Date(Date.now()+r.rul*3600e3);$('#sFecha').textContent='Próxima falla estimada: '+d.toLocaleString('es-CL',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}
+ else $('#sFecha').textContent='Sin síntomas de desgaste todavía';
+ $('#sReco').innerHTML='<b>Recomendación:</b> '+esc(s[2]);
+ const bins=Array(10).fill(0);r.votes.forEach(v=>bins[Math.min(9,Math.floor(v*10))]++);
+ const mx=Math.max(...bins);
+ $('#sVotes').innerHTML=bins.map((b,i)=>`<i class="${i>=UM*10?'hot':''}" style="height:${b?Math.max(4,b/mx*100):0}%" title="${b} árboles"></i>`).join('');
+ const n=r.votes.filter(v=>v>=.5).length;
+ $('#sVoteTxt').textContent=`${n} de ${r.votes.length} árboles creen que fallará; el bosque promedia sus respuestas: ${fmt(r.p*100,1)} %.`;
+}
+function preset(kind){
+ const rng={sano:[1000,1e9],medio:[150,400],final:[0,60]}[kind];
+ const pool=[];PB.motores.forEach(m=>m.rul.forEach((r,i)=>{if(r>=rng[0]&&r<=rng[1])pool.push([m,i])}));
+ const [m,i]=pool[Math.floor(Math.random()*pool.length)];
+ setX(m.X[i]);sim();
+ $('#sReal').textContent=`Lectura real del motor de prueba #${m.id} (modo ${m.modo}). Falló de verdad ${m.rul[i]} h después: compáralo con la predicción.`;
+}
+
+/* ---- reproducción de un motor completo ---- */
+let cur=0,pos=0,timer=null;
+function drawPB(){
+ if(!PB)return;
+ const s=$("#pbSvg"),W=s.clientWidth,H=s.clientHeight,m=PB.motores[cur],n=m.X.length;
+ if(!W)return;
+ const L=W<520?34:46,R=12,T=14,gap=56,h1=(H-T-30-gap)*.45,h2=(H-T-30-gap)*.55,y2=T+h1+gap;
+ const xmax=m.X[n-1][10]+6,X=v=>L+(v/xmax)*(W-L-R);
+ const Y1=v=>T+h1-(v*h1),Y2=v=>y2+h2-(v/500*h2);
+ const k=pos+1,line=(f,Y)=>m.X.slice(0,k).map((x,i)=>(i?'L':'M')+X(x[10]).toFixed(1)+' '+Y(f(i)).toFixed(1)).join('');
+ const real=m.X.map((x,i)=>(i?'L':'M')+X(x[10]).toFixed(1)+' '+Y2(Math.min(500,m.rul[i])).toFixed(1)).join('');
+ const ticks=W<520?[0,.5,1]:[0,.25,.5,.75,1];
+ let g='';
+ ticks.forEach(t=>{g+=`<line x1="${L}" x2="${W-R}" y1="${Y1(t)}" y2="${Y1(t)}" stroke="var(--line)"/><text x="${L-6}" y="${Y1(t)+4}" text-anchor="end">${t*100}%</text>`});
+ [0,250,500].forEach(t=>{g+=`<line x1="${L}" x2="${W-R}" y1="${Y2(t)}" y2="${Y2(t)}" stroke="var(--line)"/><text x="${L-6}" y="${Y2(t)+4}" text-anchor="end">${t}</text>`});
+ const step=xmax>2500?1000:500;for(let t=0;t<=xmax;t+=step)g+=`<text x="${X(t)}" y="${H-8}" text-anchor="middle">${t} h</text>`;
+ g+=`<line x1="${L}" x2="${W-R}" y1="${Y1(UM)}" y2="${Y1(UM)}" stroke="var(--red)" stroke-dasharray="5 4"/>`;
+ g+=`<text x="${L+4}" y="${T-2}" style="fill:var(--ink)">Probabilidad de falla en 72 h</text><text x="${L+4}" y="${y2-16}" style="fill:var(--ink)">Horas restantes</text>`;
+ g+=`<path d="${real}" fill="none" stroke="var(--mute)" stroke-width="2" opacity=".6"/>`;
+ g+=`<path d="${line(i=>m.P[i],Y1)}" fill="none" stroke="var(--blue)" stroke-width="2"/>`;
+ g+=`<path d="${line(i=>m.Rp[i],Y2)}" fill="none" stroke="var(--aqua)" stroke-width="2"/>`;
+ const xe=X(m.X[n-1][10]+m.rul[n-1]);g+=`<line x1="${xe}" x2="${xe}" y1="${T}" y2="${H-24}" stroke="var(--red)" stroke-width="1.5"/>`;
+ const xp=X(m.X[pos][10]);g+=`<line x1="${xp}" x2="${xp}" y1="${T}" y2="${H-24}" stroke="var(--ink)" opacity=".35"/><circle cx="${xp}" cy="${Y1(m.P[pos])}" r="4.5" fill="var(--blue)" stroke="var(--bg)" stroke-width="2"/><circle cx="${xp}" cy="${Y2(m.Rp[pos])}" r="4.5" fill="var(--aqua)" stroke="var(--bg)" stroke-width="2"/>`;
+ const lab=`hora ${m.X[pos][10]} · P = ${fmt(m.P[pos]*100,0)} % · estimado ${Math.round(m.Rp[pos])} h · real ${m.rul[pos]} h`;
+ g+=`<text x="${W-R}" y="${T-2}" text-anchor="end" style="fill:var(--ink)">${W<520?'':lab}</text>`;
+ s.innerHTML=g;
+}
+function selMotor(i){cur=i;pos=0;$('#pbPos').max=PB.motores[i].X.length-1;$('#pbPos').value=0;
+ document.querySelectorAll('#pbBtns button').forEach((b,j)=>b.classList.toggle('on',j===i));drawPB()}
+function stop(){clearInterval(timer);timer=null;$('#pbPlay').textContent='▶ Reproducir'}
+$('#pbPlay').addEventListener('click',()=>{if(timer)return stop();const m=PB.motores[cur];if(pos>=m.X.length-1)pos=0;
+ $('#pbPlay').textContent='❚❚ Pausa';timer=setInterval(()=>{pos++;$('#pbPos').value=pos;drawPB();if(pos>=m.X.length-1)stop()},45)});
+$('#pbPos').addEventListener('input',e=>{pos=+e.target.value;drawPB()});
+const ro=new ResizeObserver(drawPB);ro.observe($('#pbFig'));
+
+
+/* ---- asistente: ¿mi problema necesita IA? ---- */
+const WZ={
+ q1:{q:'¿Existe una fórmula o regla conocida que ya resuelve bien el problema?',o:[['Sí','r_regla'],['No, o no funciona bien','q2']]},
+ q2:{q:'¿Tienes datos históricos del problema (registros, mediciones)?',o:[['Sí','q3'],['No','r_datos']]},
+ q3:{q:'¿Qué forma tienen esos datos?',o:[['Una tabla de números o categorías','q4'],['Imágenes, video o audio','r_dl'],['Texto','r_llm']]},
+ q4:{q:'¿Los datos incluyen la respuesta que quieres predecir (por ejemplo, cuándo falló cada motor)?',o:[['Sí','q5'],['No','r_nosup']]},
+ q5:{q:'¿Hay suficientes ejemplos del evento que quieres predecir (decenas o más)?',o:[['Sí','r_ml'],['No, muy pocos','r_pocos']]},
+ r_regla:['Usa la regla o la ecuación','No necesitas ML. Es más simple, más barata y fácil de explicar. Ejemplo: calcular la corriente con I = P / (√3·V·fp).'],
+ r_datos:['Primero, recolectar datos','Ningún modelo funciona sin datos. Instala sensores, registra las mediciones y anota cuándo ocurre cada evento. En unos meses podrás volver a esta pregunta.'],
+ r_dl:['Deep Learning (redes convolucionales)','Para imágenes, termografías o audio se usan redes profundas. Requieren muchos ejemplos etiquetados y más capacidad de cálculo.'],
+ r_llm:['Modelos de lenguaje o clasificadores de texto','Aquí sí tiene sentido un LLM: resumir informes, clasificar órdenes de trabajo o responder preguntas sobre manuales.'],
+ r_nosup:['Aprendizaje no supervisado','Detección de anomalías o agrupamiento. Puedes avisar «este motor se comporta raro», pero no «fallará en 72 h». Empieza a registrar las fallas para pasar a ML supervisado.'],
+ r_pocos:['Reglas de expertos + detección de anomalías','Con muy pocos ejemplos el modelo no tiene de dónde aprender. Combina el conocimiento del técnico con alertas de anomalía y sigue registrando eventos.'],
+ r_ml:['ML supervisado clásico','Regresión logística, árboles de decisión, Random Forest o Gradient Boosting. Este es el caso del motor de esta clase.']};
+let wpath=[];   /* cada paso: [pregunta, respuesta elegida, siguiente nodo] */
+function wiz(){
+ const id=wpath.length?wpath[wpath.length-1][2]:'q1',n=WZ[id],el=$('#wiz');
+ const crumbs=wpath.map(([q,a])=>esc(WZ[q].q)+' <b>'+esc(a)+'</b>').join('<br>');
+ let h=crumbs?`<div class="crumbs">${crumbs}</div>`:'';
+ if(Array.isArray(n))h+=`<div class="res"><b>${esc(n[0])}</b>${esc(n[1])}</div><div class="btns"><button data-w="back">← Volver</button><button data-w="reset">Empezar de nuevo</button></div>`;
+ else h+=`<div class="wq">${esc(n.q)}</div><div class="btns">${n.o.map(([t],i)=>`<button data-w="${i}">${esc(t)}</button>`).join('')}${wpath.length?'<button data-w="back">← Volver</button>':''}</div>`;
+ el.innerHTML=h;
+ el.querySelectorAll('[data-w]').forEach(btn=>btn.addEventListener('click',()=>{
+  const w=btn.dataset.w;
+  if(w==='back')wpath.pop();else if(w==='reset')wpath=[];else{const o=n.o[+w];wpath.push([id,o[0],o[1]])}
+  wiz()}));
+}
+wiz();
+
+/* ---- puntos de división por motor ---- */
+$('#dots').innerHTML=Array.from({length:120},(_,i)=>`<i class="${i%4===3?'t':''}"></i>`).join('');
+/* ---- resultados de la búsqueda ---- */
+const GR=[[12,5,.8122],[8,5,.7922],[12,20,.7762],[8,20,.7641],[4,5,.6946],[4,20,.6879]];
+$('#grid').innerHTML=GR.map(([d,l,f],i)=>`<div class="hrow ${i?'':'best'}"><span>profundidad ${d} · hoja ≥ ${l}</span><span class="bar"><i style="width:${f*100}%"></i></span><em>${fmt(f,3)}</em></div>`).join('')+'<p class="small">F1 medio en validación cruzada. En naranja, la combinación ganadora.</p>';
+
+/* ---- código ---- */
+const CODES=JSON.parse($('#codes').textContent);
+function hl(src){let doc=false;return src.split('\n').map(line=>{let e=esc(line);const tq=(line.match(/"""/g)||[]).length;
+ if(doc||tq){const was=doc;if(tq%2)doc=!doc;if(was||tq)return`<span class="ds">${e}</span>`}
+ const t=line.trimStart();if(t.startsWith('#'))return`<span class="cm">${e}</span>`;
+ const k=line.indexOf('  # ');if(k>=0)return esc(line.slice(0,k))+`<span class="cm">${esc(line.slice(k))}</span>`;return e}).join('\n')}
+let ci=0;function showCode(i){ci=i;$('#code').innerHTML=hl(CODES[i]);document.querySelectorAll('.tabs button').forEach((b,j)=>b.classList.toggle('on',j===i))}
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>showCode(+b.dataset.c)));
+$('#copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(CODES[ci]);$('#copy').textContent='Copiado'}catch(e){$('#copy').textContent='No se pudo copiar'}setTimeout(()=>$('#copy').textContent='Copiar',1600)});
+showCode(0);
+
+/* ---- ampliar figuras ---- */
+const dlg=$('#dlg');document.querySelectorAll('figure img').forEach(im=>im.addEventListener('click',()=>{$('#dlgImg').src=im.src;$('#dlgImg').alt=im.alt;dlg.showModal()}));
+dlg.addEventListener('click',()=>dlg.close());
+
+/* ---- carga del modelo y los datos de prueba ---- */
+Promise.all([fetch('modelo_web.json').then(r=>r.json()),fetch('playback.json').then(r=>r.json())]).then(([m,pb])=>{
+ M=m;PB=pb;UM=m.umbral;
+ PB.motores.forEach(mo=>{const r=mo.X.map(predict);mo.P=r.map(o=>o.p);mo.Rp=r.map(o=>o.rul)});
+ buildSliders();
+ document.querySelectorAll('[data-p]').forEach(b=>b.addEventListener('click',()=>preset(b.dataset.p)));
+ const m0=PB.motores[1];setX(m0.X[m0.X.length-30]);sim();
+ $('#sReal').textContent=`Lectura real del motor de prueba #${m0.id} (modo ${m0.modo}), ${m0.rul[m0.X.length-30]} h antes de fallar.`;
+ $('#pbBtns').innerHTML=PB.motores.map((mo,i)=>`<button>Motor #${mo.id} · ${mo.modo}</button>`).join('');
+ document.querySelectorAll('#pbBtns button').forEach((b,i)=>b.addEventListener('click',()=>{stop();selMotor(i)}));
+ selMotor(0);pos=PB.motores[0].X.length-1;$('#pbPos').value=pos;drawPB();
+ const hm=PB.motores[0],still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const h0=Math.max(0,hm.X.length-48);let hi=h0,hold=0;
+ if(still)hero(hm,hm.X.length-8);
+ else{hero(hm,hi);setInterval(()=>{if(hi>=hm.X.length-1){if(++hold<14)return;hold=0;hi=h0}else hi++;hero(hm,hi)},170)}
+}).catch(e=>{$('#hMotor').textContent='No se pudo cargar el modelo: '+e.message});
+}
+</script>
+</body>
+</html>
